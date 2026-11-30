@@ -1,0 +1,3 @@
+# Vishal's machine only: YOLO + tracking (downloads PyTorch, ~2 GB)
+-r requirements.txt
+ultralytics>=8.3

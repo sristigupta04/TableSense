@@ -1,0 +1,265 @@
+
+"""Live table state (in memory, rebuilt from the DB at start) + event processing."""
+
+import json
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import config
+from .models import Event, Setting, Visit
+from .schemas import EventIn
+
+
+OCC_STATES = {"OCCUPIED", "SERVICE_DUE", "EATING"}
+
+
+def utcnow() -> datetime:
+    return datetime.utcnow()
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() + "Z" if dt else None
+
+
+def get_settings(db: Session) -> dict:
+    s = dict(config.DEFAULT_SETTINGS)
+    for row in db.scalars(select(Setting)):
+        s[row.key] = row.value
+    return s
+
+
+def layout() -> dict:
+    return json.loads(config.LAYOUT_FILE.read_text(encoding="utf-8"))
+
+
+class LiveStore:
+    def __init__(self):
+        self.tables: dict[str, dict] = {}
+        self.queue_count = 0
+        self.queue_updated: datetime | None = None
+
+    def reset(self):
+        self.tables.clear()
+        self.queue_count = 0
+        self.queue_updated = None
+
+    def _blank(self):
+        return {
+            "state": "FREE",
+            "since": None,
+            "visit_start": None,
+            "people_count": 0,
+            "dishes_detected": False,
+            "confidence": 1.0,
+            "served": False,
+            "assigned_waiter": None,
+            "waiter_arrived_at": None,
+        }
+
+    def load_from_db(self, db: Session):
+        self.reset()
+
+        valid_ids = {t["id"] for t in layout()["tables"]}
+
+        for tid in valid_ids:
+            self.tables[tid] = self._blank()
+
+            e = db.scalars(
+                select(Event)
+                .where(Event.table_id == tid)
+                .order_by(Event.ts.desc())
+                .limit(1)
+            ).first()
+
+            if e is None:
+                continue
+
+            v = db.scalars(
+                select(Visit)
+                .where(
+                    Visit.table_id == tid,
+                    Visit.end.is_(None)
+                )
+                .order_by(Visit.start.desc())
+                .limit(1)
+            ).first()
+
+            self.tables[tid] = {
+                "state": e.state,
+                "since": e.ts,
+                "visit_start": v.start if v else None,
+                "people_count": e.people_count,
+                "dishes_detected": e.dishes_detected,
+                "confidence": e.confidence,
+                "served": False,
+                "assigned_waiter": v.assigned_waiter if v else None,
+                "waiter_arrived_at": v.waiter_arrived_at if v else None,
+            }
+
+    def snapshot(self, db: Session, now: datetime | None = None) -> list[dict]:
+        now = now or utcnow()
+        st = get_settings(db)
+        out = []
+
+        ids = [t["id"] for t in layout()["tables"]]
+
+        for tid in ids:
+            t = self.tables.get(tid) or self._blank()
+
+            seated = (
+                int((now - t["visit_start"]).total_seconds())
+                if t["visit_start"] else 0
+            )
+
+            response_limit = int(st["service_due_minutes"] * 60)
+
+            due = (
+                t["state"] in OCC_STATES
+                and not t["served"]
+                and t["waiter_arrived_at"] is None
+                and t["visit_start"] is not None
+                and seated >= response_limit
+            )
+
+            remaining = (
+                max(0, response_limit - seated)
+                if t["visit_start"]
+                and not t["served"]
+                and t["waiter_arrived_at"] is None
+                else 0
+            )
+
+            out.append({
+                "table_id": tid,
+                "state": "SERVICE_DUE" if due else t["state"],
+                "raw_state": t["state"],
+                "since": iso(t["since"]),
+                "seated_since": iso(t["visit_start"]),
+                "seated_seconds": seated,
+                "service_due": due,
+                "served": t["served"],
+                "people_count": t["people_count"],
+                "dishes_detected": t["dishes_detected"],
+                "confidence": t["confidence"],
+                "assigned_waiter": t["assigned_waiter"],
+                "waiter_arrived_at": iso(t["waiter_arrived_at"]),
+                "response_remaining_seconds": remaining,
+            })
+
+        return out
+
+    def queue(self, now: datetime | None = None) -> int:
+        now = now or utcnow()
+
+        if (
+            self.queue_updated
+            and (now - self.queue_updated) < timedelta(seconds=120)
+        ):
+            return self.queue_count
+
+        return 0
+
+
+store = LiveStore()
+
+
+def apply_event(
+    db: Session,
+    e: EventIn,
+    live: bool = True,
+    commit: bool = True
+) -> dict:
+    ts = e.ts or utcnow()
+    state = "OCCUPIED" if e.state == "SERVICE_DUE" else e.state
+
+    # Save event.
+    db.add(Event(
+        camera_id=e.camera_id,
+        table_id=e.table_id,
+        state=state,
+        people_count=e.people_count,
+        dishes_detected=e.dishes_detected,
+        confidence=e.confidence,
+        ts=ts,
+    ))
+
+    # Find the current open customer visit.
+    open_visit = db.scalars(
+        select(Visit)
+        .where(
+            Visit.table_id == e.table_id,
+            Visit.end.is_(None)
+        )
+        .order_by(Visit.start.desc())
+        .limit(1)
+    ).first()
+
+    # Occupied states: create or update the visit.
+    if state in OCC_STATES:
+        if open_visit is None:
+            open_visit = Visit(
+                table_id=e.table_id,
+                start=ts,
+                people=max(1, e.people_count),
+            )
+            db.add(open_visit)
+        else:
+            open_visit.people = max(open_visit.people, e.people_count)
+
+    # Needs clearing: keep the visit open and preserve waiter assignment.
+    elif state == "NEEDS_CLEARING":
+        if open_visit is not None:
+            open_visit.people = max(open_visit.people, e.people_count)
+
+    # READY/FREE: close the visit after the table is reset.
+    else:
+        if open_visit is not None:
+            open_visit.end = ts
+
+    if commit:
+        db.commit()
+    else:
+        db.flush()
+
+    # Update in-memory live state.
+    if live:
+        cur = store.tables.setdefault(e.table_id, store._blank())
+
+        changed = cur["state"] != state
+
+        if changed:
+            cur["since"] = ts
+
+        if state in OCC_STATES:
+            if cur["visit_start"] is None:
+                cur["visit_start"] = ts
+                cur["served"] = False
+                cur["assigned_waiter"] = None
+                cur["waiter_arrived_at"] = None
+
+        elif state == "NEEDS_CLEARING":
+            # IMPORTANT:
+            # Do not reset visit_start, served, assigned_waiter,
+            # or waiter_arrived_at here.
+            pass
+
+        else:
+            # Reset waiter information only after cleaning/reset.
+            cur["visit_start"] = None
+            cur["served"] = False
+            cur["assigned_waiter"] = None
+            cur["waiter_arrived_at"] = None
+
+        cur.update(
+            state=state,
+            people_count=e.people_count,
+            dishes_detected=e.dishes_detected,
+            confidence=e.confidence,
+        )
+
+        if cur["since"] is None:
+            cur["since"] = ts
+
+    return {"table_id": e.table_id, "state": state}

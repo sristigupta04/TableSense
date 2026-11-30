@@ -1,0 +1,29 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+.env
+backend/data/*.db
+backend/data/forecast.json
+data/*
+!data/.gitkeep
+runs/
+*.pt
+*.mp4
+*.avi
+vision/zones.json
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python virtual environment variants
+venv/

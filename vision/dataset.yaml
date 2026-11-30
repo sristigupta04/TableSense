@@ -1,0 +1,10 @@
+# Template for fine-tuning (vision/train.py). Edit the classes to match what you labelled.
+path: data/dataset          # folder with images/ and labels/ (Roboflow export)
+train: images/train
+val: images/val
+names:
+  0: person
+  1: plate
+  2: cup
+  3: bottle
+  4: staff                  # optional: waiter/staff, so staff are not counted as guests
