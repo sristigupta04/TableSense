@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config
-from .models import Event, Setting, Visit
+from .models import CleaningAssignment, Event, Setting, Visit
 from .schemas import EventIn
 
 
@@ -97,6 +97,9 @@ class LiveStore:
                 "assigned_waiter": v.assigned_waiter if v else None,
                 "waiter_arrived_at": v.waiter_arrived_at if v else None,
             }
+            if e.state == "NEEDS_CLEARING":
+                cleaning = db.get(CleaningAssignment, tid)
+                self.tables[tid]["assigned_waiter"] = cleaning.waiter_username if cleaning else None
 
     def snapshot(self, db: Session, now: datetime | None = None) -> list[dict]:
         now = now or utcnow()
@@ -107,6 +110,9 @@ class LiveStore:
 
         for tid in ids:
             t = self.tables.get(tid) or self._blank()
+            if t["state"] == "NEEDS_CLEARING":
+                cleaning = db.get(CleaningAssignment, tid)
+                t["assigned_waiter"] = cleaning.waiter_username if cleaning else None
 
             seated = (
                 int((now - t["visit_start"]).total_seconds())
