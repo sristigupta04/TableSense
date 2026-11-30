@@ -52,3 +52,11 @@ class PushSub(Base):
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     subscription: Mapped[dict] = mapped_column(JSON)
     role: Mapped[str] = mapped_column(String(16), default="waiter")
+
+
+class CleaningAssignment(Base):
+    """Persistent waiter assignment for a table awaiting cleaning."""
+    __tablename__ = "cleaning_assignments"
+    table_id: Mapped[str] = mapped_column(String(16), primary_key=True)
+    waiter_username: Mapped[str] = mapped_column(String(64), index=True)
+    assigned_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
