@@ -208,12 +208,13 @@ def apply_event(
         else:
             open_visit.people = max(open_visit.people, e.people_count)
 
-    # Needs clearing: keep the visit open and preserve waiter assignment.
+    # Customers have left: close the dining visit.
+    # Cleaning is a separate operational stage.
     elif state == "NEEDS_CLEARING":
         if open_visit is not None:
-            open_visit.people = max(open_visit.people, e.people_count)
+            open_visit.end = ts
 
-    # READY/FREE: close the visit after the table is reset.
+    # READY/FREE: close any visit that is still open.
     else:
         if open_visit is not None:
             open_visit.end = ts
@@ -240,9 +241,8 @@ def apply_event(
                 cur["waiter_arrived_at"] = None
 
         elif state == "NEEDS_CLEARING":
-            # IMPORTANT:
-            # Do not reset visit_start, served, assigned_waiter,
-            # or waiter_arrived_at here.
+            # Preserve waiter information until the table is reset.
+            # The customer dining visit has already ended in the database.
             pass
 
         else:
