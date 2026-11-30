@@ -12,6 +12,8 @@ export interface Table {
   people_count: number;
   dishes_detected: boolean;
   confidence: number;
+  assigned_waiter?: string | null;
+  waiter_arrived_at?: string | null;
 }
 
 export interface Alert {
