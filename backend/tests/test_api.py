@@ -12,12 +12,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.live import store, utcnow
+from app.db import Base, SessionLocal, engine as db_engine
+from app.analytics import OFFSET
+from app.live import apply_event, store, utcnow
 from app.alerts import engine as alerts
+from app.models import CleaningAssignment
+from app.schemas import EventIn
 
 
 @pytest.fixture()
 def client():
+    # Each API test starts with an empty database. Without this, old visits
+    # and table states leak between tests and can make analytics time ranges
+    # invalid or order-dependent.
+    Base.metadata.drop_all(db_engine)
+    alerts.reset()
     with TestClient(app) as c:
         yield c
 
@@ -29,7 +38,7 @@ def ev(table, state, minutes_ago=0, people=2, dishes=False):
 
 def test_health_and_layout(client):
     assert client.get("/api/health").json()["ok"]
-    assert len(client.get("/api/layout").json()["tables"]) == 8
+    assert len(client.get("/api/layout").json()["tables"]) == 6
 
 
 def test_event_updates_state(client):
@@ -76,6 +85,28 @@ def test_needs_clearing_then_cleaned(client):
     db.close()
 
 
+def test_ready_event_clears_stale_cleaning_assignment(client):
+    client.post("/api/events", json=ev("T02", "NEEDS_CLEARING", people=0, dishes=True))
+    with SessionLocal() as db:
+        db.add(CleaningAssignment(table_id="T02", waiter_username="waiter"))
+        db.commit()
+
+    with SessionLocal() as db:
+        apply_event(
+            db,
+            EventIn(table_id="T02", state="READY", people_count=0),
+            live=True,
+        )
+        assert db.get(CleaningAssignment, "T02") is None
+
+    table = {
+        t["table_id"]: t
+        for t in client.get("/api/tables").json()["tables"]
+    }["T02"]
+    assert table["state"] == "READY"
+    assert table["assigned_waiter"] is None
+
+
 def test_visits_and_dining_time(client):
     client.post("/api/events", json=ev("T06", "OCCUPIED", minutes_ago=100))
     client.post("/api/events", json=ev("T06", "NEEDS_CLEARING", minutes_ago=40, people=0, dishes=True))
@@ -84,7 +115,13 @@ def test_visits_and_dining_time(client):
 
 
 def test_bulk_and_hourly_and_staffing(client):
-    base = datetime.utcnow().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=2)
+    # Construct the event at noon in the configured restaurant-local time zone.
+    base = (
+        (datetime.utcnow() + OFFSET)
+        .replace(hour=12, minute=0, second=0, microsecond=0)
+        - timedelta(days=2)
+        - OFFSET
+    )
     evs = []
     for i in range(4):
         tid = f"T0{i+1}"
@@ -109,8 +146,8 @@ def test_queue_and_settings(client):
 def test_websocket_gets_snapshot(client):
     with client.websocket_connect("/ws") as ws:
         msg = ws.receive_json()
-        assert msg["type"] == "tables" and len(msg["data"]) >= 8
+        assert msg["type"] == "tables" and len(msg["data"]) == 6
         ws.receive_json()   # alerts
-        client.post("/api/events", json=ev("T07", "OCCUPIED"))
+        client.post("/api/events", json=ev("T06", "OCCUPIED"))
         msg = ws.receive_json()
-        assert {t["table_id"]: t for t in msg["data"]}["T07"]["state"] == "OCCUPIED"
+        assert {t["table_id"]: t for t in msg["data"]}["T06"]["state"] == "OCCUPIED"
