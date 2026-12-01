@@ -1,4 +1,4 @@
-// Shared backend types used throughout TableSense.
+// Shared types used across the TableSense application.
 
 export type UserRole = "manager" | "waiter";
 
@@ -10,10 +10,7 @@ export type TState =
   | "NEEDS_CLEARING"
   | "READY";
 
-export type AlertLevel =
-  | "info"
-  | "warning"
-  | "critical";
+export type AlertLevel = "info" | "warning" | "critical";
 
 export type LayoutShape = "round" | "rect";
 
@@ -32,7 +29,7 @@ export interface User {
 }
 
 
-// Restaurant table information
+// Restaurant tables
 
 export interface Table {
   table_id: string;
@@ -49,8 +46,10 @@ export interface Table {
   people_count: number;
   dishes_detected: boolean;
   confidence: number;
+
   assigned_waiter?: string | null;
   waiter_arrived_at?: string | null;
+  response_remaining_seconds?: number;
 }
 
 export interface TableSnapshot extends Table {
@@ -65,7 +64,7 @@ export interface TablesResponse {
 }
 
 
-// Restaurant alerts
+// Alerts
 
 export interface Alert {
   id: number;
@@ -100,7 +99,7 @@ export interface Layout {
 }
 
 
-// Queue information
+// Waiting queue
 
 export interface QueueInfo {
   queue_count: number;
@@ -121,7 +120,7 @@ export interface AssignWaiterRequest {
 }
 
 
-// Shared status labels
+// Table status labels
 
 export const STATE_LABEL: Record<TState, string> = {
   FREE: "Free",
@@ -133,13 +132,13 @@ export const STATE_LABEL: Record<TState, string> = {
 };
 
 
-// Consistent status colors for 2D and 3D views.
+// Shared status colors for 2D and 3D views.
 
 export const STATE_COLOR: Record<TState, string> = {
   FREE: "#22c55e",
-  READY: "#14b8a6",
   OCCUPIED: "#3b82f6",
+  SERVICE_DUE: "#ef4444",
   EATING: "#6366f1",
   NEEDS_CLEARING: "#f59e0b",
-  SERVICE_DUE: "#ef4444",
+  READY: "#14b8a6",
 };
