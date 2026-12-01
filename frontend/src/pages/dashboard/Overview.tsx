@@ -1,5 +1,10 @@
-﻿import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+﻿import {
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
 import { Link } from "react-router-dom";
 
 import {
@@ -10,12 +15,16 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
 } from "recharts";
 
 import { api } from "../../api";
 import { useAuth } from "../../hooks/useAuth";
 import { useTables } from "../../hooks/useTables";
 import { STATE_COLOR, STATE_LABEL } from "../../types";
+
 import type { TableState } from "../../types/table.types";
 
 interface DiningAnalytics {
@@ -31,12 +40,7 @@ interface HourlyAnalytics {
   busiest_hour: number | null;
 }
 
-interface DashboardAnalytics {
-  dining: DiningAnalytics | null;
-  hourly: HourlyAnalytics | null;
-}
-
-const TABLE_STATES: TableState[] = [
+const tableStates: TableState[] = [
   "FREE",
   "READY",
   "OCCUPIED",
@@ -45,17 +49,17 @@ const TABLE_STATES: TableState[] = [
   "NEEDS_CLEARING",
 ];
 
-const OCCUPIED_STATES: TableState[] = [
-  "OCCUPIED",
-  "SERVICE_DUE",
-  "EATING",
-];
+const refreshClass =
+  "!m-0 inline-flex items-center justify-center gap-2 !rounded-xl !border !border-solid !border-neutral-200 !bg-white !px-4 !py-2.5 text-sm font-medium !text-neutral-700 !shadow-none hover:!bg-neutral-100 disabled:opacity-50";
 
 function formatNumber(
   value: number | null | undefined,
   suffix = ""
 ) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value)
+  ) {
     return "—";
   }
 
@@ -68,33 +72,26 @@ function formatHour(hour: number) {
   return `${hour % 12 || 12} ${hour >= 12 ? "PM" : "AM"}`;
 }
 
-function formatTime(timestamp?: string | null) {
-  if (!timestamp) return "Not received";
+function formatTime(value?: string | null) {
+  if (!value) return "Not received";
 
-  const date = new Date(timestamp);
+  const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) {
-    return "Unavailable";
-  }
-
-  return date.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function isNumber(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= 0
-  );
+  return Number.isNaN(date.getTime())
+    ? "Unavailable"
+    : date.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
 }
 
 function isDiningAnalytics(
   value: unknown
 ): value is DiningAnalytics {
-  if (!value || typeof value !== "object") return false;
+  if (!value || typeof value !== "object") {
+    return false;
+  }
 
   const data = value as Partial<DiningAnalytics>;
 
@@ -103,101 +100,98 @@ function isDiningAnalytics(
     data.mean,
     data.median,
     data.p90,
-  ].every(isNumber);
-}
-
-function isValidHour(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= 23
+  ].every(
+    (number) =>
+      typeof number === "number" &&
+      Number.isFinite(number) &&
+      number >= 0
   );
 }
 
 function isHourlyAnalytics(
   value: unknown
 ): value is HourlyAnalytics {
-  if (!value || typeof value !== "object") return false;
+  if (!value || typeof value !== "object") {
+    return false;
+  }
 
   const data = value as Partial<HourlyAnalytics>;
 
   return (
     Array.isArray(data.hours) &&
-    data.hours.every(isValidHour) &&
+    data.hours.every(
+      (hour) =>
+        Number.isInteger(hour) &&
+        hour >= 0 &&
+        hour <= 23
+    ) &&
     Boolean(data.overall) &&
     typeof data.overall === "object" &&
     !Array.isArray(data.overall) &&
-    Object.values(data.overall ?? {}).every(isNumber) &&
+    Object.values(data.overall ?? {}).every(
+      (number) =>
+        typeof number === "number" &&
+        Number.isFinite(number) &&
+        number >= 0
+    ) &&
     (
       data.busiest_hour === null ||
-      isValidHour(data.busiest_hour)
+      (
+        typeof data.busiest_hour === "number" &&
+        Number.isInteger(data.busiest_hour) &&
+        data.busiest_hour >= 0 &&
+        data.busiest_hour <= 23
+      )
     )
   );
 }
 
-type IconName =
-  | "tables"
-  | "guests"
-  | "occupancy"
-  | "queue"
-  | "refresh"
-  | "arrow"
-  | "alert"
-  | "clock";
 
-const icons: Record<IconName, ReactNode> = {
+// Dashboard icons
+
+const icons = {
   tables: (
     <>
-      <rect x="3" y="3" width="7" height="7" rx="1" />
-      <rect x="14" y="3" width="7" height="7" rx="1" />
-      <rect x="3" y="14" width="7" height="7" rx="1" />
-      <rect x="14" y="14" width="7" height="7" rx="1" />
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
     </>
   ),
 
   guests: (
     <>
-      <circle cx="9" cy="8" r="3" />
+      <circle cx="9" cy="7" r="3" />
       <path d="M3 21v-3a6 6 0 0 1 12 0v3" />
-      <path d="M16 5a3 3 0 0 1 0 6M17 15a5 5 0 0 1 4 5" />
+      <path d="M17 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 5v3" />
     </>
   ),
 
   occupancy: (
     <>
-      <path d="M3 3v18h18" />
-      <path d="M7 15l4-5 4 3 6-7" />
+      <path d="M3 3v18h18M7 16l5-6 4 3 5-8" />
     </>
   ),
 
   queue: (
     <>
-      <circle cx="5" cy="6" r="2" />
+      <circle cx="5" cy="5" r="2" />
       <circle cx="5" cy="12" r="2" />
-      <circle cx="5" cy="18" r="2" />
-      <path d="M10 6h11M10 12h11M10 18h11" />
+      <circle cx="5" cy="19" r="2" />
+      <path d="M11 5h10M11 12h10M11 19h10" />
     </>
   ),
 
   refresh: (
     <>
-      <path d="M20 11a8 8 0 1 0-2 6" />
-      <path d="M20 4v7h-7" />
-    </>
-  ),
-
-  arrow: (
-    <>
-      <path d="M4 12h16" />
-      <path d="m14 6 6 6-6 6" />
+      <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
     </>
   ),
 
   alert: (
     <>
-      <path d="m12 3 10 18H2L12 3Z" />
-      <path d="M12 9v5M12 17h.01" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v6M12 16h.01" />
     </>
   ),
 
@@ -207,7 +201,13 @@ const icons: Record<IconName, ReactNode> = {
       <path d="M12 7v5l3 2" />
     </>
   ),
+
+  arrow: (
+    <path d="M4 12h16m-6-6 6 6-6 6" />
+  ),
 };
+
+type IconName = keyof typeof icons;
 
 function Icon({
   name,
@@ -221,73 +221,60 @@ function Icon({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={className}
       aria-hidden="true"
+      className={className}
     >
       {icons[name]}
     </svg>
   );
 }
 
-interface MetricCardProps {
-  title: string;
-  value: string;
-  description: string;
-  icon: IconName;
-  color?: string;
-  loading?: boolean;
-}
+
+// Reusable dashboard components
 
 function MetricCard({
-  title,
+  label,
   value,
   description,
   icon,
-  color = "#f36b36",
-  loading = false,
-}: MetricCardProps) {
+  color,
+}: {
+  label: string;
+  value: string;
+  description: string;
+  icon: IconName;
+  color: string;
+}) {
   return (
-    <article className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-medium text-neutral-500">
-          {title}
+    <article className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="!m-0 text-[13px] font-medium text-neutral-500">
+          {label}
         </p>
 
         <div
-          className="flex h-11 w-11 items-center justify-center rounded-xl"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
           style={{
+            backgroundColor: `${color}12`,
             color,
-            backgroundColor: `${color}15`,
           }}
         >
           <Icon name={icon} />
         </div>
       </div>
 
-      {loading ? (
-        <div className="mt-3 h-9 w-24 animate-pulse rounded-lg bg-neutral-100" />
-      ) : (
-        <p className="mt-3 text-3xl font-bold text-neutral-900">
-          {value}
-        </p>
-      )}
+      <p className="!mb-0 !mt-2 text-3xl font-bold tracking-tight text-neutral-900">
+        {value}
+      </p>
 
-      <p className="mt-2 text-xs text-neutral-500">
+      <p className="!mb-0 !mt-2 text-xs leading-relaxed text-neutral-500">
         {description}
       </p>
     </article>
   );
-}
-
-interface PanelProps {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
 }
 
 function Panel({
@@ -296,19 +283,25 @@ function Panel({
   action,
   children,
   className = "",
-}: PanelProps) {
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <section
-      className={`min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm ${className}`}
+      className={`min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5 ${className}`}
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-neutral-900">
+          <h2 className="!m-0 text-base font-semibold text-neutral-900">
             {title}
           </h2>
 
           {description && (
-            <p className="mt-1 text-xs text-neutral-500">
+            <p className="!mb-0 !mt-1 text-xs leading-relaxed text-neutral-500">
               {description}
             </p>
           )}
@@ -322,38 +315,6 @@ function Panel({
   );
 }
 
-function EmptyMessage({
-  message,
-}: {
-  message: string;
-}) {
-  return (
-    <div className="flex min-h-[150px] items-center justify-center rounded-xl bg-neutral-50 p-5 text-center text-sm text-neutral-500">
-      {message}
-    </div>
-  );
-}
-
-function DetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-xl bg-neutral-50 p-3">
-      <span className="text-sm text-neutral-500">
-        {label}
-      </span>
-
-      <span className="text-right text-sm font-semibold text-neutral-900">
-        {value}
-      </span>
-    </div>
-  );
-}
-
 function PageLink({
   to,
   children,
@@ -364,66 +325,103 @@ function PageLink({
   return (
     <Link
       to={to}
-      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700"
+      className="inline-flex items-center gap-1 text-xs font-semibold !text-orange-600 !no-underline hover:underline"
     >
       {children}
-
       <Icon name="arrow" className="h-4 w-4" />
     </Link>
   );
 }
 
-function StatusBadge({
-  state,
+function DetailRow({
+  label,
+  value,
 }: {
-  state: TableState;
+  label: string;
+  value: string | number;
 }) {
   return (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <span className="text-xs text-neutral-500 sm:text-sm">
+        {label}
+      </span>
+
+      <span className="min-w-0 break-words text-right text-sm font-semibold text-neutral-900">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function EmptyState({ message }: { message: string }) {
+  return (
+    <div className="flex min-h-[130px] items-center justify-center rounded-xl bg-neutral-50 p-4 text-center text-sm text-neutral-500">
+      {message}
+    </div>
+  );
+}
+
+function StatusBadge({ state }: { state: TableState }) {
+  return (
     <span
-      className="rounded-lg px-2.5 py-1 text-xs font-semibold"
+      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold"
       style={{
-        color: STATE_COLOR[state],
         backgroundColor: `${STATE_COLOR[state]}15`,
+        color: STATE_COLOR[state],
       }}
     >
+      <span
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: STATE_COLOR[state] }}
+      />
+
       {STATE_LABEL[state]}
     </span>
   );
 }
 
-export function Overview() {
+
+// Main dashboard
+
+export function Dashboard() {
   const { user } = useAuth();
 
   const {
     tables,
+    layout,
     alerts,
     summary,
-    layout,
     mappingComplete,
 
-    queueCount,
+    occupiedTables,
+    availableTables,
+    cleaningTables,
+    serviceDueTables,
+    attentionTables,
+
     queue,
+    queueCount,
     queueLoading,
     queueError,
     queueDetailsCurrent,
     refreshQueue,
 
-    connected,
     ready,
+    connected,
     loading,
     refreshing,
-    lastTableUpdateAt,
     error,
+    lastTableUpdateAt,
 
     refresh,
     reconnect,
   } = useTables();
 
-  const [analytics, setAnalytics] =
-    useState<DashboardAnalytics>({
-      dining: null,
-      hourly: null,
-    });
+  const [dining, setDining] =
+    useState<DiningAnalytics | null>(null);
+
+  const [hourly, setHourly] =
+    useState<HourlyAnalytics | null>(null);
 
   const [analyticsLoading, setAnalyticsLoading] =
     useState(true);
@@ -431,23 +429,29 @@ export function Overview() {
   const [analyticsError, setAnalyticsError] =
     useState("");
 
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshKey, setRefreshKey] =
+    useState(0);
 
-  // Refresh historical analytics every minute.
+
+  // Refresh historical reports without opening
+  // another WebSocket connection.
 
   useEffect(() => {
     let disposed = false;
     let running = false;
+
     let controller: AbortController | null = null;
 
     async function loadAnalytics() {
       if (disposed || running) return;
 
       running = true;
-      setAnalyticsLoading(true);
 
       const request = new AbortController();
       controller = request;
+
+      setAnalyticsLoading(true);
+      setAnalyticsError("");
 
       const timeout = window.setTimeout(
         () => request.abort(),
@@ -470,25 +474,26 @@ export function Overview() {
 
         if (disposed) return;
 
-        const dining =
+        const diningData =
           diningResult.status === "fulfilled" &&
           isDiningAnalytics(diningResult.value)
             ? diningResult.value
             : null;
 
-        const hourly =
+        const hourlyData =
           hourlyResult.status === "fulfilled" &&
           isHourlyAnalytics(hourlyResult.value)
             ? hourlyResult.value
             : null;
 
-        setAnalytics({ dining, hourly });
+        setDining(diningData);
+        setHourly(hourlyData);
 
-        setAnalyticsError(
-          !dining || !hourly
-            ? "Some historical analytics are unavailable."
-            : ""
-        );
+        if (!diningData || !hourlyData) {
+          setAnalyticsError(
+            "Some historical analytics are unavailable."
+          );
+        }
       } catch {
         if (!disposed) {
           setAnalyticsError(
@@ -497,7 +502,6 @@ export function Overview() {
         }
       } finally {
         window.clearTimeout(timeout);
-
         running = false;
 
         if (!disposed) {
@@ -508,70 +512,46 @@ export function Overview() {
 
     void loadAnalytics();
 
-    const interval = window.setInterval(
+    const timer = window.setInterval(
       () => void loadAnalytics(),
       60000
     );
 
     return () => {
       disposed = true;
+
       controller?.abort();
-      window.clearInterval(interval);
+
+      window.clearInterval(timer);
     };
   }, [refreshKey]);
 
-  // Queue estimates are refreshed separately from live tables.
+
+  // Queue estimates change as visits progress.
 
   useEffect(() => {
     void refreshQueue();
 
-    const interval = window.setInterval(
+    const timer = window.setInterval(
       () => void refreshQueue(),
       15000
     );
 
-    return () => window.clearInterval(interval);
+    return () => window.clearInterval(timer);
   }, [refreshQueue]);
 
-  function handleRefresh() {
-    void refresh();
-    setRefreshKey((previous) => previous + 1);
-  }
 
-  // Calculate dashboard statistics from received table data.
+  // Restaurant metrics come from the live provider.
 
   const metricsReady = ready && mappingComplete;
 
-  const occupiedTables = tables.filter((table) =>
-    OCCUPIED_STATES.includes(table.state)
-  );
-
-  const availableTables = tables.filter(
-    (table) =>
-      table.state === "FREE" ||
-      table.state === "READY"
-  );
-
-  const serviceTables = tables.filter(
-    (table) =>
-      table.state === "SERVICE_DUE" ||
-      table.serviceDue === true
-  );
-
-  const cleaningTables = tables.filter(
-    (table) => table.state === "NEEDS_CLEARING"
-  );
-
-  const attentionTables = tables.filter(
-    (table) =>
-      table.state === "SERVICE_DUE" ||
-      table.state === "NEEDS_CLEARING" ||
-      table.serviceDue === true
-  );
-
-  const guestCount = tables.reduce(
-    (total, table) => total + table.guestCount,
-    0
+  const totalGuests = useMemo(
+    () =>
+      tables.reduce(
+        (total, table) => total + table.guestCount,
+        0
+      ),
+    [tables]
   );
 
   const totalCapacity =
@@ -582,102 +562,96 @@ export function Overview() {
         )
       : null;
 
-  const statusDistribution = TABLE_STATES.map((state) => ({
-    state,
-    label: STATE_LABEL[state],
-    count: summary.statusCounts[state],
-    color: STATE_COLOR[state],
-  }));
+  const occupancyRate =
+    metricsReady ? summary.occupancyRate : null;
 
-  const activeAlerts = alerts
-    .filter((alert) => !alert.resolved)
-    .sort(
-      (a, b) =>
-        Date.parse(b.ts) - Date.parse(a.ts)
-    );
+  const seatUtilization =
+    metricsReady ? summary.seatUtilization : null;
 
-  const dining = analytics.dining;
+  const currentQueueEstimate =
+    connected && queueDetailsCurrent
+      ? queue
+      : null;
+
+  const statusDistribution = useMemo(
+    () =>
+      tableStates.map((state) => ({
+        state,
+        label: STATE_LABEL[state],
+        count: summary.statusCounts[state],
+        color: STATE_COLOR[state],
+      })),
+    [summary.statusCounts]
+  );
+
+  const chartData = statusDistribution.filter(
+    (item) => item.count > 0
+  );
+
+  const activeAlerts = useMemo(
+    () =>
+      alerts
+        .filter((alert) => !alert.resolved)
+        .sort(
+          (a, b) =>
+            (Date.parse(b.ts) || 0) -
+            (Date.parse(a.ts) || 0)
+        ),
+    [alerts]
+  );
+
+  const hourlyChartData = useMemo(() => {
+    if (!hourly) return [];
+
+    return hourly.hours
+      .filter((hour) =>
+        Number.isFinite(hourly.overall[String(hour)])
+      )
+      .map((hour) => ({
+        hour: formatHour(hour),
+        occupied: hourly.overall[String(hour)],
+      }));
+  }, [hourly]);
 
   const hasDiningHistory =
     dining !== null && dining.count > 0;
 
-  const hourlyChartData = analytics.hourly
-    ? analytics.hourly.hours
-        .filter(
-          (hour) =>
-            typeof analytics.hourly?.overall[String(hour)] ===
-            "number"
-        )
-        .map((hour) => ({
-          hour: formatHour(hour),
-          occupied: analytics.hourly!.overall[String(hour)],
-        }))
-    : [];
-
-  const metrics: MetricCardProps[] = [
-    {
-      title: "Occupied Tables",
-      value: ready ? String(occupiedTables.length) : "—",
-      description: metricsReady
-        ? `${tables.length} total restaurant tables`
-        : "Received table records",
-      icon: "tables",
-    },
-    {
-      title: "Current Guests",
-      value: ready ? String(guestCount) : "—",
-      description:
-        totalCapacity !== null
-          ? `${totalCapacity} total seats`
-          : "Detected guests",
-      icon: "guests",
-      color: "#2563eb",
-    },
-    {
-      title: "Table Occupancy",
-      value: metricsReady
-        ? formatNumber(summary.occupancyRate, "%")
-        : "—",
-      description: metricsReady
-        ? `${formatNumber(summary.seatUtilization, "%")} seat utilization`
-        : "Based on matched restaurant tables",
-      icon: "occupancy",
-      color: "#16a34a",
-    },
-    {
-      title: "Waiting Queue",
-      value: ready ? String(queueCount) : "—",
-      description: "Latest backend queue count",
-      icon: "queue",
-      color: "#9333ea",
-    },
-  ];
-
   const busy = refreshing || analyticsLoading;
 
+
+  function handleRefresh() {
+    if (refreshing) return;
+
+    void refresh();
+    setRefreshKey((previous) => previous + 1);
+  }
+
+
   return (
-    <div className="mx-auto w-full max-w-[1600px] space-y-6">
-      {/* Header */}
+    <main className="!m-0 mx-auto w-full min-w-0 !max-w-none space-y-5 !p-0">
+
+      {/* Dashboard heading */}
 
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-brand-600">
-            Restaurant management
+          <p className="!m-0 text-[11px] font-semibold uppercase tracking-wider text-orange-600">
+            Restaurant workspace
           </p>
 
-          <h1 className="mt-1 text-3xl font-bold text-neutral-900">
-            Dashboard Overview
+          <h1 className="!mb-0 !mt-1 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
+            Dashboard
           </h1>
 
-          <p className="mt-2 text-sm text-neutral-500">
+          <p className="!mb-0 !mt-2 text-sm text-neutral-500">
             Welcome, {user?.username ?? "Manager"}.
-            Monitor your restaurant operations in real time.
+            Here is your restaurant's current activity.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <span
-            className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
+            role="status"
+            className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold ${
               connected
                 ? "bg-green-50 text-green-700"
                 : "bg-amber-50 text-amber-700"
@@ -691,18 +665,30 @@ export function Overview() {
               }`}
             />
 
-            {connected ? "Live connection" : "Disconnected"}
+            {connected ? "Live updates" : "Disconnected"}
           </span>
+
+          {!connected && (
+            <button
+              type="button"
+              onClick={reconnect}
+              className={refreshClass}
+            >
+              Reconnect
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={handleRefresh}
             disabled={busy}
-            className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
+            onClick={handleRefresh}
+            className={refreshClass}
           >
             <Icon
               name="refresh"
-              className={`h-4 w-4 ${busy ? "animate-spin" : ""}`}
+              className={`h-4 w-4 ${
+                busy ? "animate-spin" : ""
+              }`}
             />
 
             {busy ? "Refreshing..." : "Refresh"}
@@ -710,32 +696,8 @@ export function Overview() {
         </div>
       </header>
 
-      {!connected && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4"
-        >
-          <div>
-            <p className="text-sm font-semibold text-amber-800">
-              Live connection unavailable
-            </p>
 
-            <p className="mt-1 text-xs text-amber-700">
-              {ready
-                ? "Displaying the latest received data, which may be outdated."
-                : "Waiting for restaurant data."}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={reconnect}
-            className="rounded-lg bg-white px-4 py-2 text-xs font-semibold text-amber-700"
-          >
-            Reconnect
-          </button>
-        </div>
-      )}
+      {/* Connection and data integrity warnings */}
 
       {error && (
         <div
@@ -746,249 +708,376 @@ export function Overview() {
         </div>
       )}
 
-      {ready && !mappingComplete && (
-        <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-700">
-          Some tables could not be matched with the restaurant
-          layout. Capacity and occupancy percentages are
-          temporarily unavailable.
+      {!connected && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
+        >
+          Live updates are unavailable. Displayed information
+          may be outdated.
         </div>
       )}
 
-      {/* Restaurant statistics */}
+      {ready && !mappingComplete && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
+        >
+          Restaurant layout mapping is incomplete.
+          Aggregate metrics are temporarily unavailable.
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map((metric) => (
-          <MetricCard
-            key={metric.title}
-            {...metric}
-            loading={loading && !ready}
-          />
-        ))}
+
+      {/* Compact responsive statistics */}
+
+      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
+
+        <MetricCard
+          label="Occupied tables"
+          value={
+            metricsReady
+              ? String(occupiedTables.length)
+              : "—"
+          }
+          description={
+            metricsReady
+              ? `${tables.length} total restaurant tables`
+              : "Awaiting table information"
+          }
+          icon="tables"
+          color="#f36b36"
+        />
+
+        <MetricCard
+          label="Current guests"
+          value={
+            metricsReady
+              ? String(totalGuests)
+              : "—"
+          }
+          description={
+            totalCapacity !== null
+              ? `${totalCapacity} total seats`
+              : "Seating capacity unavailable"
+          }
+          icon="guests"
+          color="#2563eb"
+        />
+
+        <MetricCard
+          label="Table occupancy"
+          value={formatNumber(occupancyRate, "%")}
+          description={
+            seatUtilization !== null
+              ? `${formatNumber(seatUtilization, "%")} seat utilization`
+              : "Utilization unavailable"
+          }
+          icon="occupancy"
+          color="#16a34a"
+        />
+
+        <MetricCard
+          label="Waiting queue"
+          value={ready ? String(queueCount) : "—"}
+          description="Latest received queue count"
+          icon="queue"
+          color="#9333ea"
+        />
+
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-3">
+
+      {/* Table occupancy and queue information */}
+
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+
         <Panel
           title="Live Table Status"
           description="Current restaurant table distribution"
-          action={<PageLink to="/floor">Live floor</PageLink>}
-          className="xl:col-span-2"
+          action={
+            <PageLink to="/floor">
+              Live floor
+            </PageLink>
+          }
         >
-          {!ready || tables.length === 0 ? (
-            <EmptyMessage
+          {!metricsReady ? (
+            <EmptyState
               message={
                 loading
-                  ? "Loading restaurant tables..."
-                  : "No live table records available."
+                  ? "Loading table information..."
+                  : "Complete table information is unavailable."
               }
             />
           ) : (
-            <>
-              <div className="flex h-4 overflow-hidden rounded-full bg-neutral-100">
-                {statusDistribution
-                  .filter((item) => item.count > 0)
-                  .map((item) => (
-                    <div
-                      key={item.state}
-                      title={`${item.label}: ${item.count}`}
-                      style={{
-                        backgroundColor: item.color,
-                        width: `${(item.count / tables.length) * 100}%`,
-                      }}
-                    />
-                  ))}
+            <div className="grid min-w-0 grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+
+              <div className="relative h-[210px] min-w-0">
+
+                {chartData.length > 0 ? (
+                  <ResponsiveContainer
+                    width="100%"
+                    height="100%"
+                  >
+                    <PieChart>
+                      <Pie
+                        data={chartData}
+                        dataKey="count"
+                        nameKey="label"
+                        innerRadius="62%"
+                        outerRadius="85%"
+                        paddingAngle={2}
+                        stroke="none"
+                        isAnimationActive={false}
+                      >
+                        {chartData.map((item) => (
+                          <Cell
+                            key={item.state}
+                            fill={item.color}
+                          />
+                        ))}
+                      </Pie>
+
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center">
+                    <div className="h-36 w-36 rounded-full border-[14px] border-neutral-100" />
+                  </div>
+                )}
+
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-3xl font-bold text-neutral-900">
+                    {tables.length}
+                  </span>
+
+                  <span className="text-xs text-neutral-500">
+                    Total tables
+                  </span>
+                </div>
+
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="space-y-3">
                 {statusDistribution.map((item) => (
                   <div
                     key={item.state}
-                    className="rounded-xl border border-neutral-100 bg-neutral-50 p-4"
+                    className="flex items-center justify-between gap-3"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                       <span
                         className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: item.color,
-                        }}
+                        style={{ backgroundColor: item.color }}
                       />
 
-                      <span className="text-xs text-neutral-500">
+                      <span className="text-xs text-neutral-600">
                         {item.label}
                       </span>
                     </div>
 
-                    <p className="mt-2 text-2xl font-bold text-neutral-900">
+                    <span className="text-sm font-semibold">
                       {item.count}
-                    </p>
+                    </span>
                   </div>
                 ))}
               </div>
-            </>
+
+            </div>
           )}
         </Panel>
 
+
         <Panel
-          title="Waiting Queue"
-          description="Queue and table availability estimates"
+          title="Queue Intelligence"
+          description="Guest waiting and availability estimates"
+          action={
+            <PageLink to="/queue">
+              View queue
+            </PageLink>
+          }
         >
-          <div className="rounded-xl bg-brand-50 p-4">
-            <p className="text-xs font-medium text-brand-700">
-              Reported queue count
+          <div className="rounded-xl bg-orange-50 p-4">
+            <p className="!m-0 text-xs font-medium text-orange-700">
+              Guests waiting
             </p>
 
-            <p className="mt-2 text-3xl font-bold text-brand-600">
+            <p className="!mb-0 !mt-2 text-3xl font-bold text-orange-700">
               {ready ? queueCount : "—"}
             </p>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 divide-y divide-neutral-100">
             <DetailRow
               label="Available tables"
-              value={ready ? availableTables.length : "—"}
+              value={
+                metricsReady
+                  ? availableTables.length
+                  : "—"
+              }
             />
 
             <DetailRow
               label="Next free table"
               value={
-                connected && queueDetailsCurrent
-                  ? queue?.next_free_table ?? "—"
-                  : "—"
+                currentQueueEstimate?.next_free_table ??
+                "—"
               }
             />
 
             <DetailRow
               label="Estimated availability"
-              value={
-                connected && queueDetailsCurrent
-                  ? formatNumber(queue?.eta_minutes, " min")
-                  : "—"
-              }
+              value={formatNumber(
+                currentQueueEstimate?.eta_minutes,
+                " min"
+              )}
             />
           </div>
 
           {queueLoading && (
-            <p className="mt-3 text-xs text-neutral-500">
+            <p className="!m-0 mt-2 text-xs text-neutral-400">
               Updating queue estimates...
             </p>
           )}
 
           {queueError && (
-            <p className="mt-3 text-xs text-red-600">
+            <p role="alert" className="text-xs text-red-600">
               {queueError}
             </p>
           )}
 
-          <p className="mt-4 text-xs leading-relaxed text-neutral-500">
-            Availability estimates are not guaranteed waiting
-            times. Queue counts depend on recent backend
-            heartbeat data.
+          <p className="!mb-0 !mt-3 text-[11px] leading-relaxed text-neutral-400">
+            Estimates are calculated by the backend and
+            are not guaranteed waiting times.
           </p>
         </Panel>
+
       </div>
+
 
       {/* Historical analytics */}
 
-      <div className="grid gap-5 xl:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+
         <Panel
           title="Hourly Occupancy"
-          description="Historical average occupied tables by hour"
+          description="Average occupied tables by hour — last 56 days"
           action={
             <PageLink to="/analytics">
               View analytics
             </PageLink>
           }
-          className="xl:col-span-2"
         >
-          {hourlyChartData.length > 0 ? (
+          {hourlyChartData.length === 0 ? (
+            <EmptyState
+              message={
+                analyticsLoading
+                  ? "Loading occupancy history..."
+                  : "No historical occupancy records available."
+              }
+            />
+          ) : (
             <>
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={hourlyChartData}>
-                  <CartesianGrid
-                    stroke="#eeeeee"
-                    strokeDasharray="4 4"
-                    vertical={false}
-                  />
-
-                  <XAxis
-                    dataKey="hour"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{
-                      fontSize: 11,
-                      fill: "#737373",
+              <div className="h-[240px] w-full min-w-0">
+                <ResponsiveContainer
+                  width="100%"
+                  height="100%"
+                >
+                  <BarChart
+                    data={hourlyChartData}
+                    margin={{
+                      top: 8,
+                      right: 8,
+                      bottom: 0,
+                      left: 0,
                     }}
-                  />
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#eeeeee"
+                    />
 
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{
-                      fontSize: 11,
-                      fill: "#737373",
-                    }}
-                  />
+                    <XAxis
+                      dataKey="hour"
+                      tick={{
+                        fontSize: 10,
+                        fill: "#737373",
+                      }}
+                      tickLine={false}
+                      axisLine={false}
+                      minTickGap={16}
+                    />
 
-                  <Tooltip
-                    cursor={{ fill: "#fff7ed" }}
-                    contentStyle={{
-                      background: "#ffffff",
-                      borderRadius: 12,
-                      border: "1px solid #e5e5e5",
-                      color: "#171717",
-                      fontSize: 12,
-                    }}
-                  />
+                    <YAxis
+                      width={34}
+                      tick={{
+                        fontSize: 10,
+                        fill: "#737373",
+                      }}
+                      tickLine={false}
+                      axisLine={false}
+                      domain={[0, "auto"]}
+                    />
 
-                  <Bar
-                    dataKey="occupied"
-                    name="Average occupied tables"
-                    fill="#f36b36"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={35}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+                    <Tooltip
+                      cursor={{ fill: "#fff7ed" }}
+                    />
 
-              <p className="mt-3 text-xs text-neutral-500">
+                    <Bar
+                      dataKey="occupied"
+                      name="Average occupied tables"
+                      fill="#f36b36"
+                      radius={[5, 5, 0, 0]}
+                      maxBarSize={35}
+                      isAnimationActive={false}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <p className="!mb-0 !mt-3 text-xs text-neutral-500">
                 Historical busiest hour:{" "}
-
                 <strong className="text-neutral-900">
-                  {analytics.hourly?.busiest_hour != null
-                    ? formatHour(analytics.hourly.busiest_hour)
+                  {hourly?.busiest_hour != null
+                    ? formatHour(hourly.busiest_hour)
                     : "Unavailable"}
                 </strong>
               </p>
             </>
-          ) : (
-            <EmptyMessage
-              message={
-                analyticsLoading
-                  ? "Loading historical occupancy..."
-                  : "No historical occupancy records available."
-              }
-            />
           )}
         </Panel>
 
+
         <Panel
           title="Dining Performance"
-          description="Recorded dining durations over the last 28 days"
+          description="Completed dining visits — last 28 days"
         >
-          <div className="space-y-3">
-            <DetailRow
-              label="Average dining time"
-              value={
-                hasDiningHistory
-                  ? formatNumber(dining?.mean, " min")
-                  : "—"
-              }
-            />
+          <div className="rounded-xl bg-neutral-50 p-4">
+            <div className="flex items-center gap-2 text-neutral-500">
+              <Icon
+                name="clock"
+                className="h-4 w-4"
+              />
 
+              <span className="text-xs">
+                Average dining duration
+              </span>
+            </div>
+
+            <p className="!mb-0 !mt-3 text-3xl font-bold">
+              {hasDiningHistory
+                ? formatNumber(dining.mean, " min")
+                : "—"}
+            </p>
+          </div>
+
+          <div className="mt-3 divide-y divide-neutral-100">
             <DetailRow
-              label="Median dining time"
+              label="Median dining duration"
               value={
                 hasDiningHistory
-                  ? formatNumber(dining?.median, " min")
+                  ? formatNumber(dining.median, " min")
                   : "—"
               }
             />
@@ -997,7 +1086,7 @@ export function Overview() {
               label="90th percentile"
               value={
                 hasDiningHistory
-                  ? formatNumber(dining?.p90, " min")
+                  ? formatNumber(dining.p90, " min")
                   : "—"
               }
             />
@@ -1008,73 +1097,172 @@ export function Overview() {
             />
           </div>
 
-          {!hasDiningHistory && !analyticsLoading && (
-            <p className="mt-4 text-xs text-neutral-500">
-              Insufficient recorded dining history.
+          {!hasDiningHistory && (
+            <p className="!mb-0 !mt-3 text-xs text-neutral-400">
+              {analyticsLoading
+                ? "Loading dining statistics..."
+                : "Insufficient recorded dining history."}
             </p>
           )}
         </Panel>
+
       </div>
 
       {analyticsError && (
-        <div className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs text-amber-700">
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
+        >
           {analyticsError}
         </div>
       )}
 
-      {/* Service requirements */}
 
-      <div className="grid gap-5 xl:grid-cols-2">
+      {/* Live restaurant table preview */}
+
+      <Panel
+        title="Restaurant Tables"
+        description="Latest table states and waiter assignments"
+        action={
+          <PageLink to="/floor">
+            Manage tables
+          </PageLink>
+        }
+      >
+        {!ready ? (
+          <EmptyState message="Waiting for restaurant data..." />
+        ) : tables.length === 0 ? (
+          <EmptyState message="No table records received." />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+
+            {tables.slice(0, 12).map((table) => (
+              <article
+                key={table.id}
+                className="min-w-0 overflow-hidden rounded-xl border border-neutral-200"
+              >
+                <div
+                  className="h-1"
+                  style={{
+                    backgroundColor: STATE_COLOR[table.state],
+                  }}
+                />
+
+                <div className="space-y-3 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="!m-0 text-sm font-semibold">
+                      {table.name ?? table.id}
+                    </h3>
+
+                    <StatusBadge state={table.state} />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-neutral-50 p-3">
+                      <p className="!m-0 text-[11px] text-neutral-500">
+                        Guests
+                      </p>
+
+                      <p className="!mb-0 !mt-1 text-lg font-bold">
+                        {table.guestCount}
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg bg-neutral-50 p-3">
+                      <p className="!m-0 text-[11px] text-neutral-500">
+                        Seats
+                      </p>
+
+                      <p className="!mb-0 !mt-1 text-lg font-bold">
+                        {table.capacity ?? "—"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <DetailRow
+                    label="Waiter"
+                    value={
+                      table.waiter === undefined
+                        ? "Unavailable"
+                        : table.waiter ?? "Unassigned"
+                    }
+                  />
+                </div>
+              </article>
+            ))}
+
+          </div>
+        )}
+
+        {tables.length > 12 && (
+          <p className="!mb-0 !mt-4 text-xs text-neutral-500">
+            Showing 12 of {tables.length} tables.
+            Open Live Floor to see all tables.
+          </p>
+        )}
+      </Panel>
+
+
+      {/* Service operations and active notifications */}
+
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
+
         <Panel
-          title="Tables Requiring Attention"
-          description="Current service and cleaning requirements"
+          title="Service & Cleaning"
+          description="Tables requiring immediate attention"
           action={
             <PageLink to="/floor">
-              Manage tables
+              Manage tasks
             </PageLink>
           }
         >
-          {!ready ? (
-            <EmptyMessage message="Waiting for restaurant data." />
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-red-100 bg-red-50 p-4">
-                  <p className="text-xs font-semibold text-red-600">
-                    Service required
-                  </p>
+          <div className="grid grid-cols-2 gap-3">
 
-                  <p className="mt-2 text-3xl font-bold text-red-700">
-                    {serviceTables.length}
-                  </p>
-                </div>
+            <div className="rounded-xl bg-red-50 p-4">
+              <p className="!m-0 text-xs font-medium text-red-600">
+                Service required
+              </p>
 
-                <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
-                  <p className="text-xs font-semibold text-amber-700">
-                    Cleaning required
-                  </p>
+              <p className="!mb-0 !mt-2 text-2xl font-bold text-red-700">
+                {ready ? serviceDueTables.length : "—"}
+              </p>
+            </div>
 
-                  <p className="mt-2 text-3xl font-bold text-amber-700">
-                    {cleaningTables.length}
-                  </p>
-                </div>
-              </div>
+            <div className="rounded-xl bg-amber-50 p-4">
+              <p className="!m-0 text-xs font-medium text-amber-700">
+                Cleaning required
+              </p>
 
-              <div className="mt-4 divide-y divide-neutral-100">
+              <p className="!mb-0 !mt-2 text-2xl font-bold text-amber-700">
+                {ready ? cleaningTables.length : "—"}
+              </p>
+            </div>
+
+          </div>
+
+          <div className="mt-4">
+            {!ready ? (
+              <EmptyState message="Waiting for service information..." />
+            ) : attentionTables.length === 0 ? (
+              <EmptyState message="No tables currently require attention." />
+            ) : (
+              <div className="divide-y divide-neutral-100">
                 {attentionTables.slice(0, 6).map((table) => (
                   <div
                     key={table.id}
-                    className="flex items-center justify-between gap-3 py-4"
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
-                    <div>
-                      <p className="text-sm font-semibold text-neutral-900">
+                    <div className="min-w-0">
+                      <p className="!m-0 text-sm font-semibold">
                         {table.name ?? table.id}
                       </p>
 
-                      <p className="mt-1 text-xs text-neutral-500">
-                        {table.waiter
-                          ? `Waiter: ${table.waiter}`
-                          : "No assigned waiter"}
+                      <p className="!mb-0 !mt-1 text-xs text-neutral-500">
+                        {table.waiter === undefined
+                          ? "Waiter information unavailable"
+                          : table.waiter
+                            ? `Waiter: ${table.waiter}`
+                            : "No assigned waiter"}
                       </p>
                     </div>
 
@@ -1082,92 +1270,153 @@ export function Overview() {
                   </div>
                 ))}
               </div>
-
-              {attentionTables.length === 0 && (
-                <p className="mt-4 text-sm text-neutral-500">
-                  No tables currently require attention.
-                </p>
-              )}
-            </>
-          )}
+            )}
+          </div>
         </Panel>
 
+
         <Panel
-          title="Active Alerts"
-          description="Unresolved restaurant notifications"
+          title="Live Notifications"
+          description="Latest active restaurant alerts"
           action={
-            <span className="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600">
-              {ready ? activeAlerts.length : "—"} active
-            </span>
+            <PageLink to="/notifications">
+              View all
+            </PageLink>
           }
         >
-          {!ready || activeAlerts.length === 0 ? (
-            <EmptyMessage
-              message={
-                ready
-                  ? "No active alerts."
-                  : "Waiting for alert data."
-              }
-            />
+          {!ready ? (
+            <EmptyState message="Waiting for notification data..." />
+          ) : activeAlerts.length === 0 ? (
+            <EmptyState message="No active notifications received." />
           ) : (
             <div className="space-y-3">
-              {activeAlerts.slice(0, 6).map((alert) => {
-                const color =
-                  alert.level === "critical"
-                    ? "bg-red-50 text-red-600"
-                    : alert.level === "warning"
-                    ? "bg-amber-50 text-amber-600"
-                    : "bg-blue-50 text-blue-600";
-
-                return (
-                  <article
-                    key={alert.id}
-                    className="flex items-start gap-3 rounded-xl border border-neutral-100 p-3"
+              {activeAlerts.slice(0, 5).map((alert) => (
+                <article
+                  key={alert.id}
+                  className="flex items-start gap-3 rounded-xl border border-neutral-100 p-3"
+                >
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      alert.level === "critical"
+                        ? "bg-red-50 text-red-600"
+                        : alert.level === "warning"
+                          ? "bg-amber-50 text-amber-600"
+                          : "bg-blue-50 text-blue-600"
+                    }`}
                   >
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${color}`}
-                    >
-                      <Icon name="alert" />
+                    <Icon name="alert" />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="!m-0 text-sm font-semibold capitalize">
+                      {alert.type.replace(/[_-]+/g, " ")}
+                    </p>
+
+                    <p className="!mb-0 !mt-1 break-words text-xs leading-relaxed text-neutral-600">
+                      {alert.message}
+                    </p>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-neutral-400">
+                      {alert.table_id && (
+                        <span>{alert.table_id}</span>
+                      )}
+
+                      <span>{formatTime(alert.ts)}</span>
+
+                      <span className="capitalize">
+                        {alert.level}
+                      </span>
                     </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-medium text-neutral-900">
-                        {alert.message}
-                      </p>
-
-                      <p className="mt-1 text-xs text-neutral-500">
-                        {alert.table_id
-                          ? `${alert.table_id} · `
-                          : ""}
-
-                        {formatTime(alert.ts)}
-                      </p>
-                    </div>
-
-                    <span className="text-[10px] font-semibold uppercase text-neutral-500">
-                      {alert.level}
-                    </span>
-                  </article>
-                );
-              })}
+                  </div>
+                </article>
+              ))}
             </div>
           )}
         </Panel>
+
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 py-4 text-xs text-neutral-500">
-        <div className="flex items-center gap-2">
-          <Icon name="clock" className="h-4 w-4" />
 
-          Last table update: {formatTime(lastTableUpdateAt)}
+      {/* Quick workspace navigation */}
+
+      <Panel
+        title="Quick Access"
+        description="Open your restaurant management tools"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            {
+              title: "Live Floor",
+              description: "Manage restaurant tables",
+              path: "/floor",
+              icon: "tables" as const,
+            },
+            {
+              title: "Spatial Intelligence",
+              description: "Interactive 3D restaurant",
+              path: "/spatial",
+              icon: "occupancy" as const,
+            },
+            {
+              title: "Team Management",
+              description: "Staff and assignments",
+              path: "/team",
+              icon: "guests" as const,
+            },
+            {
+              title: "Analytics",
+              description: "Restaurant performance",
+              path: "/analytics",
+              icon: "clock" as const,
+            },
+          ].map((item) => (
+            <Link
+              key={item.path}
+              to={item.path}
+              className="group flex min-w-0 items-center gap-3 rounded-xl border border-neutral-200 p-3 !no-underline transition-colors hover:border-orange-300 hover:bg-orange-50"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+                <Icon name={item.icon} />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="!m-0 text-sm font-semibold !text-neutral-900">
+                  {item.title}
+                </p>
+
+                <p className="!mb-0 !mt-1 text-[11px] text-neutral-500">
+                  {item.description}
+                </p>
+              </div>
+
+              <Icon
+                name="arrow"
+                className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-orange-600"
+              />
+            </Link>
+          ))}
         </div>
+      </Panel>
 
-        <PageLink to="/spatial">
-          Open 3D restaurant view
-        </PageLink>
-      </footer>
-    </div>
+
+      {/* Last received backend update */}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 text-xs text-neutral-400">
+        <span>
+          Last table update: {formatTime(lastTableUpdateAt)}
+        </span>
+
+        <span>
+          TableSense Restaurant Intelligence
+        </span>
+      </div>
+
+    </main>
   );
 }
 
-export default Overview;
+// Preserve compatibility with existing AppRoutes imports.
+
+export { Dashboard as Overview };
+
+export default Dashboard;

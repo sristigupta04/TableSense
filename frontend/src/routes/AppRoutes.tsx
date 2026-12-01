@@ -1,5 +1,9 @@
 ﻿import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+} from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
 
@@ -11,9 +15,8 @@ import DashboardLayout from "../layouts/DashboardLayout";
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import PageLoader from "../components/common/PageLoader";
 
-// Load pages only when their routes are opened.
-
 const Login = lazy(() => import("../pages/auth/Login"));
+const Register = lazy(() => import("../pages/auth/Register"));
 
 const Overview = lazy(
   () => import("../pages/dashboard/Overview")
@@ -31,6 +34,20 @@ const Analytics = lazy(() => import("../pages/Analytics"));
 const Settings = lazy(() => import("../pages/Settings"));
 const Waiter = lazy(() => import("../pages/Waiter"));
 
+const Queue = lazy(() => import("../pages/Queue"));
+
+const Notifications = lazy(
+  () => import("../pages/Notifications")
+);
+
+const TeamManagement = lazy(
+  () => import("../pages/management/TeamManagement")
+);
+
+const Profile = lazy(
+  () => import("../pages/account/Profile")
+);
+
 const NotFound = lazy(
   () => import("../pages/errors/NotFound")
 );
@@ -43,8 +60,6 @@ const ServerError = lazy(
   () => import("../pages/errors/ServerError")
 );
 
-// Redirect users according to their role.
-
 function HomeRoute() {
   const { user, ready } = useAuth();
 
@@ -56,16 +71,15 @@ function HomeRoute() {
     return <Navigate to="/login" replace />;
   }
 
-  switch (user.role) {
-    case "manager":
-      return <Overview />;
-
-    case "waiter":
-      return <Navigate to="/waiter" replace />;
-
-    default:
-      return <Navigate to="/unauthorized" replace />;
+  if (user.role === "manager") {
+    return <Overview />;
   }
+
+  if (user.role === "waiter") {
+    return <Navigate to="/waiter" replace />;
+  }
+
+  return <Navigate to="/unauthorized" replace />;
 }
 
 export function AppRoutes() {
@@ -78,15 +92,16 @@ export function AppRoutes() {
 
           <Route element={<PublicRoute />}>
             <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
           </Route>
 
-          {/* Protected application */}
+          {/* Protected restaurant workspace */}
 
           <Route element={<ProtectedRoute />}>
             <Route element={<DashboardLayout />}>
               <Route index element={<HomeRoute />} />
 
-              {/* Manager workspace */}
+              {/* Manager-only pages */}
 
               <Route
                 element={
@@ -98,11 +113,24 @@ export function AppRoutes() {
                   element={<Navigate to="/" replace />}
                 />
 
-                <Route path="floor" element={<LiveFloor />} />
+                <Route
+                  path="floor"
+                  element={<LiveFloor />}
+                />
 
                 <Route
                   path="spatial"
                   element={<SpatialView />}
+                />
+
+                <Route
+                  path="queue"
+                  element={<Queue />}
+                />
+
+                <Route
+                  path="notifications"
+                  element={<Notifications />}
                 />
 
                 <Route
@@ -111,12 +139,17 @@ export function AppRoutes() {
                 />
 
                 <Route
+                  path="team"
+                  element={<TeamManagement />}
+                />
+
+                <Route
                   path="settings"
                   element={<Settings />}
                 />
               </Route>
 
-              {/* Shared service workspace */}
+              {/* Shared account and waiter workspace */}
 
               <Route
                 element={
@@ -125,7 +158,15 @@ export function AppRoutes() {
                   />
                 }
               >
-                <Route path="waiter" element={<Waiter />} />
+                <Route
+                  path="waiter"
+                  element={<Waiter />}
+                />
+
+                <Route
+                  path="profile"
+                  element={<Profile />}
+                />
               </Route>
             </Route>
           </Route>

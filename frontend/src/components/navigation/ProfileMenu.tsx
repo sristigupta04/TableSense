@@ -148,7 +148,7 @@ function ProfileMenu({
               className={itemClassName}
             >
               <MenuIcon name="dashboard" />
-              <span>My dashboard</span>
+              <span>Dashboard</span>
             </Link>
 
             {isManager && (

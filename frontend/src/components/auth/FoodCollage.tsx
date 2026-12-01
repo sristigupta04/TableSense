@@ -1,84 +1,62 @@
-﻿import { useState } from "react";
-
-const foodImages = [
-  "pasta.jpg",
-  "burger.jpg",
-  "salad.jpg",
-  "pizza.jpg",
-  "coffee.jpg",
-  "steak.jpg",
-  "dessert.jpg",
-  "noodles.jpg",
-  "sandwich.jpg",
-  "sushi.jpg",
-  "pancakes.jpg",
-  "rice-bowl.jpg",
-  "grilled-chicken.jpg",
-  "mocktail.jpg",
-  "restaurant.jpg",
-];
-
-interface FoodTileProps {
-  image: string;
+﻿interface FoodCollageProps {
+  className?: string;
+  variant?: "login" | "register";
 }
 
-function FoodTile({ image }: FoodTileProps) {
-  const [imageFailed, setImageFailed] = useState(false);
+export function FoodCollage({
+  className = "",
+  variant = "login",
+}: FoodCollageProps) {
+  const isRegister = variant === "register";
 
-  const imagePath = `${import.meta.env.BASE_URL}images/food/${image}`;
+  const image = isRegister
+    ? "Restaurant%20Design.jpg"
+    : "download%20(3).jpg";
 
   return (
     <div
-      className="
-        group relative min-h-0 min-w-0 overflow-hidden
-        rounded-xl bg-gradient-to-br
-        from-brand-100 via-brand-50 to-neutral-200
-      "
+      className={`relative h-full w-full overflow-hidden rounded-3xl bg-neutral-900 ${className}`}
     >
-      {!imageFailed && (
-        <img
-          src={imagePath}
-          alt=""
-          decoding="async"
-          draggable={false}
-          onError={() => setImageFailed(true)}
-          className="
-            block h-full w-full object-cover
-            transition-transform duration-500 ease-out
-            group-hover:scale-105
-            motion-reduce:transition-none
-            motion-reduce:transform-none
-          "
-        />
-      )}
+      <img
+        src={`${import.meta.env.BASE_URL}${image}`}
+        alt="Restaurant interior"
+        className="absolute inset-0 h-full w-full object-cover object-center"
+        fetchPriority="high"
+      />
+
+      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-transparent" />
+
+      <div className="absolute inset-x-0 bottom-0 p-8 xl:p-10">
+        <div className="mb-5 h-1 w-12 rounded-full bg-orange-500" />
+
+        <p className="text-xs font-semibold uppercase tracking-widest text-orange-300">
+          Restaurant Intelligence
+        </p>
+
+        <h2 className="mt-3 text-3xl font-bold leading-tight text-white xl:text-4xl">
+          {isRegister ? (
+            <>
+              Your restaurant.
+              <br />
+              Your smarter workspace.
+            </>
+          ) : (
+            <>
+              Smarter restaurants.
+              <br />
+              Better experiences.
+            </>
+          )}
+        </h2>
+
+        <p className="mt-4 max-w-md text-sm leading-relaxed text-white/80">
+          {isRegister
+            ? "Join your restaurant team and experience intelligent table management."
+            : "Monitor tables, manage your team and simplify restaurant operations with TableSense."}
+        </p>
+      </div>
     </div>
   );
 }
 
-function FoodCollage() {
-  return (
-    <aside
-      aria-hidden="true"
-      className="
-        sticky top-0 hidden h-screen
-        overflow-hidden bg-white p-3
-        lg:block
-      "
-    >
-      <div
-        className="
-          grid h-full w-full grid-cols-3
-          grid-rows-5 gap-2.5
-          xl:gap-3
-        "
-      >
-        {foodImages.map((image) => (
-          <FoodTile key={image} image={image} />
-        ))}
-      </div>
-    </aside>
-  );
-}
-
 export default FoodCollage;
-export { FoodCollage };

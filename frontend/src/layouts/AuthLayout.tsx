@@ -2,61 +2,56 @@
 import { Outlet } from "react-router-dom";
 
 import AuthLogo from "../components/auth/AuthLogo";
-import AuthFooter from "../components/auth/AuthFooter";
 import FoodCollage from "../components/auth/FoodCollage";
 
 interface AuthLayoutProps {
   children?: ReactNode;
+  variant?: "login" | "register";
 }
 
-function AuthLayout({ children }: AuthLayoutProps) {
-  return (
-    <main
-      className="
-        grid min-h-screen min-h-[100dvh]
-        w-full grid-cols-1 bg-white
-        lg:grid-cols-2
-      "
-    >
-      <section
-        className="
-          flex min-h-screen min-h-[100dvh]
-          min-w-0 flex-col
-          px-6 py-4
-          sm:px-10 sm:py-6
-          lg:px-12
-          xl:px-16
-        "
-      >
-        <header className="flex justify-center py-5 sm:py-8">
-          <AuthLogo />
-        </header>
+export function AuthLayout({
+  children,
+  variant = "login",
+}: AuthLayoutProps) {
+  const isRegister = variant === "register";
 
-        <div
-          className="
-            flex flex-1 items-center
-            justify-center py-8 sm:py-10
-          "
-        >
-          <div
-            className="
-              w-full max-w-[440px]
-              animate-slide-up
-              motion-reduce:animate-none
-            "
-          >
+  return (
+    <main className="!m-0 grid min-h-[100dvh] w-full !max-w-none grid-cols-1 bg-white !p-0 lg:grid-cols-2">
+      <section
+        className={`flex min-w-0 items-center justify-center px-6 py-6 sm:px-10 lg:px-12 ${
+          isRegister ? "lg:order-2" : "lg:order-1"
+        }`}
+      >
+        <div className="flex w-full max-w-[400px] flex-col gap-5">
+          <header className="flex justify-center">
+            <AuthLogo />
+          </header>
+
+          <div className="w-full">
             {children ?? <Outlet />}
           </div>
-        </div>
 
-        <AuthFooter />
+          <footer className="text-center">
+            <p className="!m-0 text-xs text-neutral-400">
+              © {new Date().getFullYear()} TableSense.
+              All rights reserved.
+            </p>
+          </footer>
+        </div>
       </section>
 
-      <FoodCollage />
+      <aside
+        className={`relative hidden min-w-0 lg:block ${
+          isRegister ? "lg:order-1" : "lg:order-2"
+        }`}
+      >
+        <div className="absolute inset-4">
+          <FoodCollage variant={variant} />
+        </div>
+      </aside>
     </main>
   );
 }
 
 export default AuthLayout;
-export { AuthLayout };
 export type { AuthLayoutProps };

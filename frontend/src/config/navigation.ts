@@ -29,7 +29,7 @@ export const navigationGroups: NavigationGroup[] = [
     items: [
       {
         id: "dashboard",
-        label: "Overview",
+        label: "Dashboard",
         path: "/",
         icon: "dashboard",
         roles: ["manager"],
@@ -56,11 +56,25 @@ export const navigationGroups: NavigationGroup[] = [
         icon: "waiter",
         roles: ["manager", "waiter"],
       },
+      {
+        id: "queue",
+        label: "Waiting Queue",
+        path: "/queue",
+        icon: "dashboard",
+        roles: ["manager"],
+      },
+      {
+        id: "notifications",
+        label: "Notifications",
+        path: "/notifications",
+        icon: "dashboard",
+        roles: ["manager"],
+      },
     ],
   },
   {
-    id: "insights",
-    title: "Insights",
+    id: "management",
+    title: "Management",
     items: [
       {
         id: "analytics",
@@ -69,12 +83,13 @@ export const navigationGroups: NavigationGroup[] = [
         icon: "analytics",
         roles: ["manager"],
       },
-    ],
-  },
-  {
-    id: "preferences",
-    title: "Preferences",
-    items: [
+      {
+        id: "team",
+        label: "Team Management",
+        path: "/team",
+        icon: "waiter",
+        roles: ["manager"],
+      },
       {
         id: "settings",
         label: "Settings",
@@ -84,11 +99,23 @@ export const navigationGroups: NavigationGroup[] = [
       },
     ],
   },
+  {
+    id: "account",
+    title: "Account",
+    items: [
+      {
+        id: "profile",
+        label: "My Profile",
+        path: "/profile",
+        icon: "settings",
+        roles: ["manager", "waiter"],
+      },
+    ],
+  },
 ];
 
 export const NAVIGATION_GROUPS = navigationGroups;
 
-// Return navigation groups allowed for the current role.
 export function getNavigationGroups(
   role?: UserRole | null
 ): NavigationGroup[] {
@@ -104,7 +131,6 @@ export function getNavigationGroups(
     .filter((group) => group.items.length > 0);
 }
 
-// Return all accessible navigation items.
 export function getNavigationItems(
   role?: UserRole | null
 ): NavigationItem[] {
@@ -113,7 +139,6 @@ export function getNavigationItems(
   );
 }
 
-// Redirect users to their role-specific dashboard.
 export function getDefaultRoute(
   role?: UserRole | null
 ): string {
@@ -129,7 +154,6 @@ export function getDefaultRoute(
   }
 }
 
-// Find the current navigation item for breadcrumbs.
 export function getNavigationItem(
   pathname: string,
   role?: UserRole | null
