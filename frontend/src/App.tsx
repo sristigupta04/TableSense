@@ -11,7 +11,6 @@ import AppRoutes from "./routes/AppRoutes";
 function ApplicationContent() {
   const { user, ready } = useAuth();
 
-  // Restore the existing session before rendering routes.
   if (!ready) {
     return (
       <PageLoader
@@ -21,12 +20,12 @@ function ApplicationContent() {
     );
   }
 
-  // Public pages do not need a live restaurant connection.
+  // Public routes do not require live restaurant data.
   if (!user) {
     return <AppRoutes />;
   }
 
-  // Connect live restaurant data only for authenticated users.
+  // Reconnect live data when the user session changes.
   return (
     <LiveProvider key={`${user.username}-${user.role}`}>
       <AppRoutes />
@@ -34,7 +33,7 @@ function ApplicationContent() {
   );
 }
 
-function App() {
+export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
@@ -45,5 +44,3 @@ function App() {
     </ErrorBoundary>
   );
 }
-
-export default App;

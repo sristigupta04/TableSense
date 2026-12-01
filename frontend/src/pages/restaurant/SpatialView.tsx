@@ -24,7 +24,7 @@ import type {
 } from "../../types/table.types";
 
 
-// Load the 3D engine only when needed.
+// Load the 3D engine only when required.
 
 const RestaurantScene = lazy(
   () => import("../../components/three/RestaurantScene")
@@ -37,51 +37,182 @@ interface Feedback {
   message: string;
 }
 
-
-// Prevent rendering failures from crashing the dashboard.
-
 interface SceneBoundaryProps {
   children: ReactNode;
   onFallback: () => void;
 }
 
+
+// Handle 3D rendering failures without crashing the page.
+
 class SceneBoundary extends Component<
   SceneBoundaryProps,
   { failed: boolean }
 > {
-  state = {
-    failed: false,
-  };
+  state = { failed: false };
 
   static getDerivedStateFromError() {
-    return {
-      failed: true,
-    };
+    return { failed: true };
   }
 
   render() {
-    if (this.state.failed) {
-      return (
-        <div className="flex min-h-[420px] flex-col items-center justify-center gap-4 p-6 text-center">
-          <h3 className="m-0 text-lg font-semibold text-heading">
-            3D visualization unavailable
-          </h3>
-
-          <p className="m-0 max-w-sm text-sm text-neutral-500">
-            Your browser could not initialize the restaurant scene.
-            You can continue monitoring tables using the 2D floor plan.
-          </p>
-
-          <Button onClick={this.props.onFallback}>
-            Switch to 2D
-          </Button>
-        </div>
-      );
+    if (!this.state.failed) {
+      return this.props.children;
     }
 
-    return this.props.children;
+    return (
+      <div className="flex min-h-[420px] flex-col items-center justify-center gap-4 bg-neutral-50 p-6 text-center">
+        <h3 className="text-lg font-semibold text-neutral-900">
+          3D visualization unavailable
+        </h3>
+
+        <p className="max-w-md text-sm leading-relaxed text-neutral-500">
+          Your browser could not initialize the 3D scene.
+          You can continue monitoring the restaurant using
+          the 2D floor plan.
+        </p>
+
+        <Button onClick={this.props.onFallback}>
+          Switch to 2D
+        </Button>
+      </div>
+    );
   }
 }
+
+
+function SceneLoading() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-[460px] flex-col items-center justify-center gap-4 bg-neutral-50"
+    >
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-orange-100 border-t-orange-500" />
+
+      <p className="text-sm font-medium text-neutral-600">
+        Loading restaurant visualization...
+      </p>
+    </div>
+  );
+}
+
+
+function formatTimestamp(value?: string | null) {
+  if (!value) return "Unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unavailable";
+  }
+
+  return date.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+
+interface SpatialStatProps {
+  label: string;
+  value: string | number;
+  color?: string;
+}
+
+function SpatialStat({
+  label,
+  value,
+  color = "text-neutral-900",
+}: SpatialStatProps) {
+  return (
+    <article className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+      <p className="text-xs font-medium text-neutral-500">
+        {label}
+      </p>
+
+      <p className={`mt-3 text-3xl font-bold ${color}`}>
+        {value}
+      </p>
+    </article>
+  );
+}
+
+
+function InfoRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | number;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 text-sm">
+      <span className="text-neutral-500">
+        {label}
+      </span>
+
+      <span className="min-w-0 break-words text-right font-medium text-neutral-900">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+
+function Panel({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-neutral-900">
+          {title}
+        </h2>
+
+        {action}
+      </div>
+
+      {children}
+    </section>
+  );
+}
+
+
+function StatusBadge({
+  state,
+}: {
+  state: RestaurantTable["state"];
+}) {
+  const color = STATE_COLOR[state];
+
+  return (
+    <span
+      className="inline-flex rounded-full px-3 py-1.5 text-xs font-semibold"
+      style={{
+        color,
+        backgroundColor: `${color}18`,
+      }}
+    >
+      {STATE_LABEL[state]}
+    </span>
+  );
+}
+
+
+const viewOptions: {
+  value: ViewMode;
+  label: string;
+}[] = [
+  { value: "3d", label: "3D View" },
+  { value: "2d", label: "2D View" },
+];
 
 
 export function SpatialView() {
@@ -91,29 +222,37 @@ export function SpatialView() {
     layout,
     mapping,
     mappingComplete,
+
     occupiedTables,
     availableTables,
     attentionTables,
+
     selectedTable,
     selectedTableId,
     selectTable,
     clearSelection,
+
     waiters,
     waitersLoading,
     waitersError,
+
     connected,
     ready,
     loading,
     refreshing,
     error,
+
     actionError,
     pendingAction,
+
     canManageTables,
     canPerformActions,
+
     assignWaiter,
     markArrived,
     markServed,
     markCleaned,
+
     lastTableUpdateAt,
     refresh,
     reconnect,
@@ -130,17 +269,19 @@ export function SpatialView() {
   const [feedback, setFeedback] =
     useState<Feedback | null>(null);
 
-  const [actionRunning, setActionRunning] = useState(false);
+  const [actionRunning, setActionRunning] =
+    useState(false);
 
   const actionLock = useRef(false);
 
-  const busy = actionRunning || pendingAction !== null;
+  const busy =
+    actionRunning || pendingAction !== null;
 
   const actionsEnabled =
     ready && connected && canPerformActions && !busy;
 
 
-  // Statistics calculated from actual backend records.
+  // Statistics from actual backend records.
 
   const totalGuests = tables.reduce(
     (total, table) => total + table.guestCount,
@@ -162,7 +303,9 @@ export function SpatialView() {
 
   const seatUtilization =
     ready && mappingComplete && totalCapacity > 0
-      ? Math.round((totalGuests / totalCapacity) * 100)
+      ? Math.round(
+          (totalGuests / totalCapacity) * 100
+        )
       : null;
 
   const mappingIssues =
@@ -172,6 +315,45 @@ export function SpatialView() {
     mapping.duplicateLayoutTableIds.length +
     mapping.invalidLayoutTableIds.length;
 
+  const stats: SpatialStatProps[] = [
+    {
+      label: "Mapped tables",
+      value: ready ? floorTables.length : "—",
+    },
+    {
+      label: "Occupied",
+      value: ready ? occupiedTables.length : "—",
+      color: "text-blue-600",
+    },
+    {
+      label: "Available",
+      value: ready ? availableTables.length : "—",
+      color: "text-green-600",
+    },
+    {
+      label: "Guests",
+      value: ready ? totalGuests : "—",
+    },
+    {
+      label: "Occupancy",
+      value:
+        occupancyRate === null
+          ? "—"
+          : `${occupancyRate}%`,
+      color: "text-orange-600",
+    },
+    {
+      label: "Seat utilization",
+      value:
+        seatUtilization === null
+          ? "—"
+          : `${seatUtilization}%`,
+      color: "text-purple-600",
+    },
+  ];
+
+
+  // Table selection
 
   function handleTableSelect(table: RestaurantTable) {
     if (busy) return;
@@ -202,8 +384,15 @@ export function SpatialView() {
     setFeedback(null);
   }
 
+  function showError(message: string) {
+    setFeedback({
+      type: "error",
+      message,
+    });
+  }
 
-  // Service operations use the existing backend through useTables.
+
+  // All service operations use the shared table hook.
 
   async function handleAction(
     tableId: string,
@@ -219,10 +408,7 @@ export function SpatialView() {
     );
 
     if (!table) {
-      setFeedback({
-        type: "error",
-        message: "Table information is unavailable.",
-      });
+      showError("Table information is unavailable.");
       return;
     }
 
@@ -233,29 +419,45 @@ export function SpatialView() {
       rawState === "SERVICE_DUE" ||
       rawState === "EATING";
 
-    if (action !== "cleaned" && !occupied) {
-      setFeedback({
-        type: "error",
-        message: "This table does not have an active visit.",
-      });
-      return;
-    }
+    const needsCleaning =
+      table.state === "NEEDS_CLEARING";
 
     if (action === "assign") {
       const validWaiter = waiters.some(
-        (waiter) => waiter.username === waiterUsername
+        (waiter) =>
+          waiter.username === waiterUsername
       );
 
-      if (!canManageTables || !waiterUsername || !validWaiter) {
-        setFeedback({
-          type: "error",
-          message: "Select a valid waiter before assigning.",
-        });
+      if (!canManageTables) {
+        showError("Only managers can assign waiters.");
+        return;
+      }
+
+      if (!waiterUsername || !validWaiter) {
+        showError("Select a valid waiter.");
+        return;
+      }
+
+      if (!occupied && !needsCleaning) {
+        showError(
+          "This table does not require a waiter assignment."
+        );
         return;
       }
     }
 
-    if (action === "arrived" && table.waiterArrivedAt) {
+    if (
+      (action === "arrived" || action === "served") &&
+      !occupied
+    ) {
+      showError("This table has no active customer visit.");
+      return;
+    }
+
+    if (
+      action === "arrived" &&
+      table.waiterArrivedAt
+    ) {
       return;
     }
 
@@ -263,14 +465,8 @@ export function SpatialView() {
       return;
     }
 
-    if (
-      action === "cleaned" &&
-      table.state !== "NEEDS_CLEARING"
-    ) {
-      setFeedback({
-        type: "error",
-        message: "This table no longer requires cleaning.",
-      });
+    if (action === "cleaned" && !needsCleaning) {
+      showError("This table no longer requires cleaning.");
       return;
     }
 
@@ -283,22 +479,19 @@ export function SpatialView() {
         action === "assign"
           ? await assignWaiter(tableId, waiterUsername!)
           : action === "arrived"
-            ? await markArrived(tableId)
-            : action === "served"
-              ? await markServed(tableId)
-              : await markCleaned(tableId);
+          ? await markArrived(tableId)
+          : action === "served"
+          ? await markServed(tableId)
+          : await markCleaned(tableId);
 
       if (!result.ok) {
-        setFeedback({
-          type: "error",
-          message: result.error,
-        });
+        showError(result.error);
         return;
       }
 
       const messages: Record<TableAction, string> = {
         assign: `Waiter assigned to ${tableId}.`,
-        arrived: `Waiter arrival recorded for ${tableId}.`,
+        arrived: `Arrival recorded for ${tableId}.`,
         served: `${tableId} marked as served.`,
         cleaned: `${tableId} marked as cleaned.`,
       };
@@ -310,19 +503,19 @@ export function SpatialView() {
 
       setDetailsOpen(false);
     } catch (error) {
-      setFeedback({
-        type: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Unable to complete the operation.",
-      });
+      showError(
+        error instanceof Error
+          ? error.message
+          : "Unable to complete the table operation."
+      );
     } finally {
       actionLock.current = false;
       setActionRunning(false);
     }
   }
 
+
+  // Confirm cleaning before updating the table.
 
   function requestCleaning(tableId: string) {
     if (!actionsEnabled) return;
@@ -337,7 +530,9 @@ export function SpatialView() {
   }
 
   async function confirmCleaning() {
-    if (!cleaningTableId || busy) return;
+    if (!cleaningTableId || !actionsEnabled) {
+      return;
+    }
 
     const tableId = cleaningTableId;
 
@@ -357,48 +552,68 @@ export function SpatialView() {
       ? feedback.message
       : actionError ?? waitersError;
 
+  const onAssign =
+    actionsEnabled && canManageTables
+      ? (tableId: string, username: string) =>
+          void handleAction(tableId, "assign", username)
+      : undefined;
+
+  const onArrived = actionsEnabled
+    ? (tableId: string) =>
+        void handleAction(tableId, "arrived")
+    : undefined;
+
+  const onServed = actionsEnabled
+    ? (tableId: string) =>
+        void handleAction(tableId, "served")
+    : undefined;
+
+  const onCleaned = actionsEnabled
+    ? requestCleaning
+    : undefined;
+
 
   return (
-    <main className="min-w-0 space-y-6">
+    <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-6">
 
       {/* Page header */}
 
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="mb-2 mt-0 text-xs font-semibold uppercase tracking-wider text-orange-600">
-            Restaurant Visualization
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-600">
+            Restaurant visualization
           </p>
 
-          <h1 className="m-0 text-2xl font-bold text-heading sm:text-3xl">
+          <h1 className="mt-1 text-3xl font-bold text-neutral-900">
             Spatial Intelligence
           </h1>
 
-          <p className="mb-0 mt-2 text-sm text-neutral-500">
-            Explore live restaurant occupancy through interactive
+          <p className="mt-2 text-sm text-neutral-500">
+            Explore restaurant occupancy through interactive
             2D and 3D floor plans.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <span
             role="status"
-            className={`
-              inline-flex items-center gap-2 rounded-full
-              px-3 py-2 text-xs font-medium
-              ${
-                connected
-                  ? "bg-green-50 text-green-700"
-                  : "bg-amber-50 text-amber-700"
-              }
-            `}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold ${
+              connected
+                ? "bg-green-50 text-green-700"
+                : "bg-amber-50 text-amber-700"
+            }`}
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                connected ? "bg-green-500" : "bg-amber-500"
+                connected
+                  ? "bg-green-500"
+                  : "bg-amber-500"
               }`}
             />
 
-            {connected ? "Live connected" : "Disconnected"}
+            {connected
+              ? "Live connection"
+              : "Disconnected"}
           </span>
 
           {!connected && (
@@ -421,12 +636,12 @@ export function SpatialView() {
       </header>
 
 
-      {/* Connection and mapping feedback */}
+      {/* Connection and operation feedback */}
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl bg-red-50 p-4 text-sm text-red-700"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
           {error}
         </div>
@@ -435,35 +650,33 @@ export function SpatialView() {
       {!connected && (
         <div
           role="status"
-          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-700"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
         >
-          Live connection unavailable. Displaying received data.
-          Service actions are temporarily disabled.
+          Live connection is unavailable. Displayed data
+          may be outdated. Service actions are temporarily
+          disabled.
         </div>
       )}
 
       {ready && !mappingComplete && (
         <div
           role="status"
-          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-700"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
         >
-          Restaurant layout contains {mappingIssues} mapping issues.
-          Only valid mapped tables are displayed in the visualization.
+          Restaurant layout contains {mappingIssues} mapping
+          issues. Only valid mapped tables are displayed
+          in the visualization.
         </div>
       )}
 
       {feedback && (
         <div
           role={feedback.type === "error" ? "alert" : "status"}
-          className={`
-            flex items-center justify-between gap-3
-            rounded-xl p-4 text-sm
-            ${
-              feedback.type === "success"
-                ? "bg-green-50 text-green-700"
-                : "bg-red-50 text-red-700"
-            }
-          `}
+          className={`flex items-center justify-between gap-3 rounded-xl border p-4 text-sm ${
+            feedback.type === "success"
+              ? "border-green-200 bg-green-50 text-green-700"
+              : "border-red-200 bg-red-50 text-red-700"
+          }`}
         >
           <span>{feedback.message}</span>
 
@@ -471,79 +684,41 @@ export function SpatialView() {
             type="button"
             aria-label="Dismiss message"
             onClick={() => setFeedback(null)}
-            className="cursor-pointer border-0 bg-transparent text-xl text-current"
+            className="shrink-0 px-2 text-xl"
           >
-            ×
+            &times;
           </button>
         </div>
       )}
 
 
-      {/* Live statistics */}
+      {/* Restaurant statistics */}
 
       <section
         aria-label="Spatial statistics"
-        className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6"
+        className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-6"
       >
-        <SpatialStat
-          label="Mapped tables"
-          value={ready ? floorTables.length : "—"}
-        />
-
-        <SpatialStat
-          label="Occupied"
-          value={ready ? occupiedTables.length : "—"}
-          color="text-blue-600"
-        />
-
-        <SpatialStat
-          label="Available"
-          value={ready ? availableTables.length : "—"}
-          color="text-green-600"
-        />
-
-        <SpatialStat
-          label="Guests"
-          value={ready ? totalGuests : "—"}
-        />
-
-        <SpatialStat
-          label="Occupancy"
-          value={
-            occupancyRate === null
-              ? "—"
-              : `${occupancyRate}%`
-          }
-          color="text-orange-600"
-        />
-
-        <SpatialStat
-          label="Seat utilization"
-          value={
-            seatUtilization === null
-              ? "—"
-              : `${seatUtilization}%`
-          }
-          color="text-purple-600"
-        />
+        {stats.map((stat) => (
+          <SpatialStat
+            key={stat.label}
+            {...stat}
+          />
+        ))}
       </section>
 
 
       {/* Visualization workspace */}
 
       <section className="grid min-w-0 grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
-
         <div className="min-w-0 space-y-4">
 
-          {/* Visualization mode controls */}
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="m-0 text-lg font-semibold text-heading">
+              <h2 className="text-xl font-semibold text-neutral-900">
                 Interactive Restaurant
               </h2>
 
-              <p className="mb-0 mt-1 text-xs text-neutral-500">
+              <p className="mt-1 text-sm text-neutral-500">
                 Select a table to inspect its current status.
               </p>
             </div>
@@ -551,29 +726,31 @@ export function SpatialView() {
             <div
               role="group"
               aria-label="Visualization mode"
-              className="flex rounded-xl border border-solid border-neutral-200 bg-white p-1"
+              className="flex rounded-xl border border-neutral-200 bg-white p-1"
             >
-              <ViewButton
-                active={view === "3d"}
-                onClick={() => setView("3d")}
-              >
-                3D View
-              </ViewButton>
-
-              <ViewButton
-                active={view === "2d"}
-                onClick={() => setView("2d")}
-              >
-                2D View
-              </ViewButton>
+              {viewOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={view === option.value}
+                  onClick={() => setView(option.value)}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+                    view === option.value
+                      ? "bg-brand-500 text-white"
+                      : "text-neutral-600 hover:bg-neutral-100"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
             </div>
           </div>
 
 
-          {/* Actual backend layout coordinates */}
+          {/* Actual restaurant layout */}
 
           {!layout ? (
-            <div className="flex min-h-[420px] items-center justify-center rounded-2xl border border-solid border-neutral-200 bg-white p-6">
+            <div className="flex min-h-[420px] items-center justify-center rounded-2xl border border-neutral-200 bg-white p-6">
               <p className="text-sm text-neutral-500">
                 {loading
                   ? "Loading restaurant layout..."
@@ -581,11 +758,11 @@ export function SpatialView() {
               </p>
             </div>
           ) : view === "3d" ? (
-            <div className="min-w-0 overflow-hidden rounded-2xl border border-solid border-neutral-200 bg-white">
-
-              <SceneBoundary onFallback={() => setView("2d")}>
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
+              <SceneBoundary
+                onFallback={() => setView("2d")}
+              >
                 <Suspense fallback={<SceneLoading />}>
-
                   <RestaurantScene
                     tables={floorTables}
                     width={layout.width}
@@ -602,10 +779,8 @@ export function SpatialView() {
                     showAIIndicators={false}
                     className="h-[460px] w-full sm:h-[560px] xl:h-[640px]"
                   />
-
                 </Suspense>
               </SceneBoundary>
-
             </div>
           ) : (
             <FloorPlan2D
@@ -625,83 +800,85 @@ export function SpatialView() {
 
           {/* Table status legend */}
 
-          <div className="flex flex-wrap gap-x-5 gap-y-3 rounded-xl border border-solid border-neutral-200 bg-white p-4">
-            {Object.entries(STATE_LABEL).map(([state, label]) => (
-              <div
-                key={state}
-                className="flex items-center gap-2 text-xs text-neutral-600"
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{
-                    backgroundColor:
-                      STATE_COLOR[state as keyof typeof STATE_COLOR],
-                  }}
-                />
+          <div className="rounded-xl border border-neutral-200 bg-white p-4">
+            <h3 className="mb-3 text-xs font-semibold text-neutral-700">
+              Table status
+            </h3>
 
-                {label}
-              </div>
-            ))}
+            <div className="flex flex-wrap gap-x-5 gap-y-3">
+              {Object.entries(STATE_LABEL).map(
+                ([state, label]) => (
+                  <div
+                    key={state}
+                    className="flex items-center gap-2 text-xs text-neutral-600"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{
+                        backgroundColor:
+                          STATE_COLOR[
+                            state as keyof typeof STATE_COLOR
+                          ],
+                      }}
+                    />
+
+                    {label}
+                  </div>
+                )
+              )}
+            </div>
           </div>
 
-          <p className="m-0 text-xs leading-relaxed text-neutral-500">
-            Table positions and entrance coordinates use the backend
-            layout. Furniture and decorative geometry are illustrative
-            and do not represent camera-detected objects.
+          <p className="text-xs leading-relaxed text-neutral-500">
+            Table positions and entrance coordinates are
+            provided by the backend. Furniture and decorative
+            geometry are illustrative and do not represent
+            camera-detected objects.
           </p>
         </div>
 
 
-        {/* Selected table and attention panel */}
+        {/* Selected table information */}
 
         <aside className="min-w-0 space-y-4">
-
-          <section className="rounded-2xl border border-solid border-neutral-200 bg-white p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 text-base font-semibold text-heading">
-                Selected Table
-              </h2>
-
-              {selectedTable && (
+          <Panel
+            title="Selected Table"
+            action={
+              selectedTable && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={clearSelectedTable}
-                  className="cursor-pointer border-0 bg-transparent text-xs font-medium text-orange-600 disabled:opacity-50"
+                  className="text-xs font-semibold text-brand-600 disabled:opacity-50"
                 >
                   Clear
                 </button>
-              )}
-            </div>
-
+              )
+            }
+          >
             {!selectedTable ? (
-              <div className="py-8 text-center">
-                <p className="m-0 text-sm font-medium text-neutral-600">
+              <div className="rounded-xl bg-neutral-50 px-4 py-8 text-center">
+                <p className="text-sm font-semibold text-neutral-700">
                   No table selected
                 </p>
 
-                <p className="mb-0 mt-2 text-xs leading-relaxed text-neutral-400">
-                  Select a table from the restaurant visualization
-                  to inspect occupancy and service information.
+                <p className="mt-2 text-xs leading-relaxed text-neutral-500">
+                  Select a table from the restaurant scene
+                  to view its service information.
                 </p>
               </div>
             ) : (
-              <div className="mt-5 space-y-4">
+              <div className="space-y-4">
                 <div className="rounded-xl bg-neutral-50 p-4">
-                  <h3 className="m-0 text-2xl font-bold text-heading">
-                    {selectedTable.id}
+                  <h3 className="text-2xl font-bold text-neutral-900">
+                    {selectedTable.name ?? selectedTable.id}
                   </h3>
 
-                  <span
-                    className="mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold"
-                    style={{
-                      color: STATE_COLOR[selectedTable.state],
-                      backgroundColor:
-                        `${STATE_COLOR[selectedTable.state]}18`,
-                    }}
-                  >
-                    {STATE_LABEL[selectedTable.state]}
-                  </span>
+                  <div className="mt-3">
+                    <StatusBadge
+                      state={selectedTable.state}
+                    />
+                  </div>
                 </div>
 
                 <InfoRow
@@ -711,7 +888,10 @@ export function SpatialView() {
 
                 <InfoRow
                   label="Capacity"
-                  value={selectedTable.capacity ?? "Unavailable"}
+                  value={
+                    selectedTable.capacity ??
+                    "Unavailable"
+                  }
                 />
 
                 <InfoRow
@@ -729,8 +909,8 @@ export function SpatialView() {
                     selectedTable.dishesPresent === true
                       ? "Detected"
                       : selectedTable.dishesPresent === false
-                        ? "Not detected"
-                        : "Unavailable"
+                      ? "Not detected"
+                      : "Unavailable"
                   }
                 />
 
@@ -740,90 +920,87 @@ export function SpatialView() {
                     selectedTable.served === undefined
                       ? "Unavailable"
                       : selectedTable.served
-                        ? "Yes"
-                        : "No"
+                      ? "Yes"
+                      : "No"
                   }
                 />
 
                 <Button
                   fullWidth
                   disabled={busy}
-                  onClick={() => openTableDetails(selectedTable)}
+                  onClick={() =>
+                    openTableDetails(selectedTable)
+                  }
                 >
                   View table details
                 </Button>
               </div>
             )}
-          </section>
+          </Panel>
 
 
-          {/* Tables requiring service or cleaning */}
+          {/* Service and cleaning requirements */}
 
-          <section className="rounded-2xl border border-solid border-neutral-200 bg-white p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="m-0 text-base font-semibold text-heading">
-                Needs Attention
-              </h2>
-
-              <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-600">
-                {attentionTables.length}
+          <Panel
+            title="Needs Attention"
+            action={
+              <span className="rounded-full bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-600">
+                {ready ? attentionTables.length : "—"}
               </span>
-            </div>
-
-            {attentionTables.length === 0 ? (
-              <p className="mb-0 mt-4 text-sm text-neutral-500">
+            }
+          >
+            {!ready || attentionTables.length === 0 ? (
+              <p className="rounded-xl bg-neutral-50 p-4 text-sm text-neutral-500">
                 {ready
-                  ? "No received tables require attention."
+                  ? "No tables currently require attention."
                   : "Waiting for table information."}
               </p>
             ) : (
-              <div className="mt-4 max-h-[320px] space-y-2 overflow-y-auto">
+              <div className="max-h-[320px] space-y-2 overflow-y-auto">
                 {attentionTables.map((table) => (
                   <button
                     key={table.id}
                     type="button"
                     disabled={busy}
-                    onClick={() => openTableDetails(table)}
-                    className="
-                      flex w-full cursor-pointer items-center
-                      justify-between gap-3 rounded-xl
-                      border border-solid border-neutral-200
-                      bg-white p-3 text-left
-                      hover:border-orange-300 hover:bg-orange-50
-                      disabled:opacity-50
-                    "
+                    onClick={() =>
+                      openTableDetails(table)
+                    }
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left transition hover:border-brand-300 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <div>
-                      <p className="m-0 text-sm font-semibold text-heading">
-                        {table.id}
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-neutral-900">
+                        {table.name ?? table.id}
                       </p>
 
-                      <p className="mb-0 mt-1 text-xs text-neutral-500">
+                      <p className="mt-1 text-xs text-neutral-500">
                         {STATE_LABEL[table.state]}
+                      </p>
+
+                      <p className="mt-1 truncate text-xs text-neutral-500">
+                        {table.waiter
+                          ? `Waiter: ${table.waiter}`
+                          : "Unassigned"}
                       </p>
                     </div>
 
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-3 w-3 shrink-0 rounded-full"
                       style={{
-                        backgroundColor: STATE_COLOR[table.state],
+                        backgroundColor:
+                          STATE_COLOR[table.state],
                       }}
                     />
                   </button>
                 ))}
               </div>
             )}
-          </section>
+          </Panel>
 
 
-          {/* Actual layout diagnostics */}
+          {/* Backend layout diagnostics */}
 
-          <section className="rounded-2xl border border-solid border-neutral-200 bg-white p-5">
-            <h2 className="m-0 text-base font-semibold text-heading">
-              Layout Information
-            </h2>
-
-            <div className="mt-4 space-y-3">
+          <Panel title="Layout Information">
+            <div className="space-y-4">
               <InfoRow
                 label="Layout dimensions"
                 value={
@@ -834,13 +1011,21 @@ export function SpatialView() {
               />
 
               <InfoRow
-                label="Mapped capacity"
-                value={layout ? totalCapacity : "Unavailable"}
+                label="Layout capacity"
+                value={
+                  layout
+                    ? totalCapacity
+                    : "Unavailable"
+                }
               />
 
               <InfoRow
                 label="Mapped tables"
-                value={floorTables.length}
+                value={
+                  ready
+                    ? floorTables.length
+                    : "—"
+                }
               />
 
               <InfoRow
@@ -858,17 +1043,24 @@ export function SpatialView() {
                   !ready
                     ? "Loading"
                     : mappingComplete
-                      ? "Complete"
-                      : "Incomplete"
+                    ? "Complete"
+                    : "Incomplete"
                 }
               />
+
+              {ready && !mappingComplete && (
+                <InfoRow
+                  label="Mapping issues"
+                  value={mappingIssues}
+                />
+              )}
 
               <InfoRow
                 label="Last table update"
                 value={formatTimestamp(lastTableUpdateAt)}
               />
             </div>
-          </section>
+          </Panel>
         </aside>
       </section>
 
@@ -891,27 +1083,10 @@ export function SpatialView() {
         actionError={detailError}
         refreshing={refreshing}
         onRefresh={() => void refresh()}
-        onAssign={
-          actionsEnabled && canManageTables
-            ? (tableId, username) =>
-                void handleAction(tableId, "assign", username)
-            : undefined
-        }
-        onArrived={
-          actionsEnabled
-            ? (tableId) => void handleAction(tableId, "arrived")
-            : undefined
-        }
-        onServed={
-          actionsEnabled
-            ? (tableId) => void handleAction(tableId, "served")
-            : undefined
-        }
-        onCleaned={
-          actionsEnabled
-            ? requestCleaning
-            : undefined
-        }
+        onAssign={onAssign}
+        onArrived={onArrived}
+        onServed={onServed}
+        onCleaned={onCleaned}
       />
 
 
@@ -920,129 +1095,20 @@ export function SpatialView() {
       <ConfirmDialog
         open={cleaningTableId !== null}
         title="Confirm table cleaning"
-        message={`Confirm that ${cleaningTableId ?? "this table"} has been cleaned and is ready for the next guests.`}
+        message={`Confirm that ${
+          cleaningTableId ?? "this table"
+        } has been cleaned and is ready for the next guests.`}
         confirmText="Confirm cleaning"
         cancelText="Cancel"
         onConfirm={() => void confirmCleaning()}
         onCancel={() => setCleaningTableId(null)}
       />
 
+      <footer className="border-t border-neutral-200 py-4 text-center text-xs text-neutral-400">
+        TableSense — Spatial Intelligence
+      </footer>
     </main>
   );
 }
-
-
-interface SpatialStatProps {
-  label: string;
-  value: string | number;
-  color?: string;
-}
-
-function SpatialStat({
-  label,
-  value,
-  color = "text-heading",
-}: SpatialStatProps) {
-  return (
-    <article className="min-w-0 rounded-2xl border border-solid border-neutral-200 bg-white p-4 shadow-sm">
-      <p className="m-0 text-xs font-medium text-neutral-500">
-        {label}
-      </p>
-
-      <p className={`mb-0 mt-3 text-3xl font-bold ${color}`}>
-        {value}
-      </p>
-    </article>
-  );
-}
-
-
-interface InfoRowProps {
-  label: string;
-  value: string | number;
-}
-
-function InfoRow({ label, value }: InfoRowProps) {
-  return (
-    <div className="flex items-start justify-between gap-3 text-xs">
-      <span className="text-neutral-500">
-        {label}
-      </span>
-
-      <span className="min-w-0 break-words text-right font-medium text-heading">
-        {value}
-      </span>
-    </div>
-  );
-}
-
-
-interface ViewButtonProps {
-  active: boolean;
-  children: ReactNode;
-  onClick: () => void;
-}
-
-function ViewButton({
-  active,
-  children,
-  onClick,
-}: ViewButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`
-        cursor-pointer rounded-lg border-0
-        px-4 py-2 text-xs font-medium
-        transition-colors
-        ${
-          active
-            ? "bg-orange-500 text-white"
-            : "bg-transparent text-neutral-600 hover:bg-neutral-100"
-        }
-      `}
-    >
-      {children}
-    </button>
-  );
-}
-
-
-function SceneLoading() {
-  return (
-    <div
-      role="status"
-      className="flex min-h-[460px] flex-col items-center justify-center gap-4 bg-neutral-50"
-    >
-      <div
-        className="
-          h-10 w-10 animate-spin rounded-full
-          border-4 border-solid border-orange-100
-          border-t-orange-500
-        "
-      />
-
-      <p className="m-0 text-sm font-medium text-neutral-600">
-        Loading restaurant visualization...
-      </p>
-    </div>
-  );
-}
-
-
-function formatTimestamp(value?: string | null): string {
-  if (!value) return "Unavailable";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Unavailable";
-  }
-
-  return date.toLocaleTimeString();
-}
-
 
 export default SpatialView;

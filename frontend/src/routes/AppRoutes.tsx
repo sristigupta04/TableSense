@@ -1,13 +1,5 @@
-﻿import {
-  lazy,
-  Suspense,
-} from "react";
-
-import {
-  Navigate,
-  Route,
-  Routes,
-} from "react-router-dom";
+﻿import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
 
@@ -16,19 +8,12 @@ import PublicRoute from "./PublicRoute";
 import RoleRoute from "./RoleRoute";
 
 import DashboardLayout from "../layouts/DashboardLayout";
-
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import PageLoader from "../components/common/PageLoader";
 
+// Load pages only when their routes are opened.
 
-// Authentication pages.
-
-const Login = lazy(
-  () => import("../pages/auth/Login")
-);
-
-
-// Manager pages.
+const Login = lazy(() => import("../pages/auth/Login"));
 
 const Overview = lazy(
   () => import("../pages/dashboard/Overview")
@@ -42,24 +27,9 @@ const SpatialView = lazy(
   () => import("../pages/restaurant/SpatialView")
 );
 
-
-// Preserve existing working pages until
-// their replacements are fully integrated.
-
-const Analytics = lazy(
-  () => import("../pages/Analytics")
-);
-
-const Settings = lazy(
-  () => import("../pages/Settings")
-);
-
-const Waiter = lazy(
-  () => import("../pages/Waiter")
-);
-
-
-// Error pages.
+const Analytics = lazy(() => import("../pages/Analytics"));
+const Settings = lazy(() => import("../pages/Settings"));
+const Waiter = lazy(() => import("../pages/Waiter"));
 
 const NotFound = lazy(
   () => import("../pages/errors/NotFound")
@@ -73,57 +43,30 @@ const ServerError = lazy(
   () => import("../pages/errors/ServerError")
 );
 
-
-// Redirect users to the correct dashboard
-// according to their authenticated role.
+// Redirect users according to their role.
 
 function HomeRoute() {
-  const {
-    user,
-    ready,
-  } = useAuth();
+  const { user, ready } = useAuth();
 
   if (!ready) {
     return <PageLoader />;
   }
 
   if (!user) {
-    return (
-      <Navigate
-        to="/login"
-        replace
-      />
-    );
+    return <Navigate to="/login" replace />;
   }
 
-  if (user.role === "waiter") {
-    return (
-      <Navigate
-        to="/waiter"
-        replace
-      />
-    );
-  }
+  switch (user.role) {
+    case "manager":
+      return <Overview />;
 
-  if (user.role === "manager") {
-    return <Overview />;
-  }
+    case "waiter":
+      return <Navigate to="/waiter" replace />;
 
-  return (
-    <Navigate
-      to="/unauthorized"
-      replace
-    />
-  );
+    default:
+      return <Navigate to="/unauthorized" replace />;
+  }
 }
-
-
-// Main application routes.
-//
-// BrowserRouter, AuthProvider and LiveProvider
-// are already managed by App.tsx.
-//
-// Never create additional providers here.
 
 export function AppRoutes() {
   return (
@@ -131,109 +74,63 @@ export function AppRoutes() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
 
-          {/* Public authentication routes */}
+          {/* Public authentication */}
 
           <Route element={<PublicRoute />}>
-            <Route
-              path="/login"
-              element={<Login />}
-            />
+            <Route path="/login" element={<Login />} />
           </Route>
 
-
-          {/* Authenticated application */}
+          {/* Protected application */}
 
           <Route element={<ProtectedRoute />}>
-
             <Route element={<DashboardLayout />}>
+              <Route index element={<HomeRoute />} />
 
-              {/* Role-based landing page */}
-
-              <Route
-                index
-                element={<HomeRoute />}
-              />
-
-
-              {/* Manager-only workspace */}
+              {/* Manager workspace */}
 
               <Route
                 element={
-                  <RoleRoute
-                    allowedRoles={["manager"]}
-                  />
+                  <RoleRoute allowedRoles={["manager"]} />
                 }
               >
-
                 <Route
                   path="dashboard"
-                  element={
-                    <Navigate
-                      to="/"
-                      replace
-                    />
-                  }
+                  element={<Navigate to="/" replace />}
                 />
 
-
-                {/* Existing live restaurant floor */}
-
-                <Route
-                  path="floor"
-                  element={<LiveFloor />}
-                />
-
-
-                {/* New Three.js restaurant workspace */}
+                <Route path="floor" element={<LiveFloor />} />
 
                 <Route
                   path="spatial"
                   element={<SpatialView />}
                 />
 
-
-                {/* Existing analytics */}
-
                 <Route
                   path="analytics"
                   element={<Analytics />}
                 />
 
-
-                {/* Existing settings */}
-
                 <Route
                   path="settings"
                   element={<Settings />}
                 />
-
               </Route>
 
-
-              {/* Shared manager and waiter workspace */}
+              {/* Shared service workspace */}
 
               <Route
                 element={
                   <RoleRoute
-                    allowedRoles={[
-                      "manager",
-                      "waiter",
-                    ]}
+                    allowedRoles={["manager", "waiter"]}
                   />
                 }
               >
-                <Route
-                  path="waiter"
-                  element={<Waiter />}
-                />
+                <Route path="waiter" element={<Waiter />} />
               </Route>
-
             </Route>
-
           </Route>
 
-
-          {/* Error routes */}
+          {/* Error pages */}
 
           <Route
             path="/unauthorized"
@@ -245,19 +142,12 @@ export function AppRoutes() {
             element={<ServerError />}
           />
 
-
-          {/* Unknown routes */}
-
-          <Route
-            path="*"
-            element={<NotFound />}
-          />
+          <Route path="*" element={<NotFound />} />
 
         </Routes>
       </Suspense>
     </ErrorBoundary>
   );
 }
-
 
 export default AppRoutes;
