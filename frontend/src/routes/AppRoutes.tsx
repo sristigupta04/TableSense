@@ -167,6 +167,8 @@ export function AppRoutes() {
                   path="profile"
                   element={<Profile />}
                 />
+                <Route path="account/activity" element={<Profile />} />
+                <Route path="account/security" element={<Profile />} />
               </Route>
             </Route>
           </Route>

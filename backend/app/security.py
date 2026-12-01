@@ -4,13 +4,18 @@
 import hashlib
 import hmac
 import os
-import time
+import secrets
+from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi import Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from . import config
+from .db import SessionLocal
+from .models import User
+from .account_models import AccountSession, AccountActivity
+from sqlalchemy import select
 
 
 # Registers Bearer authentication in FastAPI Swagger UI.
@@ -38,35 +43,57 @@ def verify_password(pw: str, stored: str) -> bool:
         return False
 
 
-def make_token(username: str, role: str, hours: int = 12) -> str:
-    payload = {
-        "sub": username,
-        "role": role,
-        "exp": int(time.time()) + hours * 3600
-    }
+def now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
-    return jwt.encode(
-        payload,
-        config.JWT_SECRET,
-        algorithm="HS256"
-    )
+
+def password_version(password_hash):
+    return hmac.new(config.JWT_SECRET.encode(), password_hash.encode(), hashlib.sha256).hexdigest()
+
+
+def record_activity(db, user_id, action, device=""):
+    db.add(AccountActivity(user_id=user_id, action=action, device=device[:300], created_at=now_utc()))
+
+
+def issue_session(db, user, device="", hours=12):
+    now = now_utc()
+    expiry = now + timedelta(hours=hours)
+    sid = secrets.token_hex(24)
+    db.add(AccountSession(id=sid, user_id=user.id, device=device[:300], created_at=now, expires_at=expiry))
+    record_activity(db, user.id, "LOGIN_SUCCESS", device)
+    token = jwt.encode({"sub": user.username, "role": user.role, "jti": sid,
+                        "pv": password_version(user.password_hash),
+                        "exp": expiry.replace(tzinfo=timezone.utc)}, config.JWT_SECRET, algorithm="HS256")
+    db.commit()
+    return token
+
+
+def make_token(username: str, role: str, hours: int = 12) -> str:
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.username == username, User.role == role))
+        if user is None:
+            raise ValueError("Unknown user")
+        return issue_session(db, user, hours=hours)
 
 
 def decode_token(token: str) -> dict | None:
     try:
-        data = jwt.decode(
-            token,
-            config.JWT_SECRET,
-            algorithms=["HS256"]
-        )
-
-        return {
-            "username": data["sub"],
-            "role": data["role"]
-        }
-
-    except Exception:
+        data = jwt.decode(token, config.JWT_SECRET, algorithms=["HS256"],
+                          options={"require": ["sub", "role", "jti", "pv", "exp"]})
+        if not isinstance(data["pv"], str):
+            return None
+    except jwt.InvalidTokenError:
         return None
+    with SessionLocal() as db:
+        session = db.get(AccountSession, data["jti"])
+        if not session or session.revoked_at or session.expires_at <= now_utc():
+            return None
+        user = db.get(User, session.user_id)
+        if not user or user.username != data["sub"] or user.role != data["role"]:
+            return None
+        if not hmac.compare_digest(password_version(user.password_hash), data["pv"]):
+            return None
+        return {"username": user.username, "role": user.role, "session_id": session.id}
 
 
 def current_user(

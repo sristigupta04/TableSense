@@ -9,7 +9,7 @@ import {
 import type { ReactNode } from "react";
 
 import authService from "./services/auth.service";
-import { ApiError, setToken, clearToken } from "./services/api";
+import { api, ApiError, getToken, setToken, clearToken } from "./services/api";
 
 import type {
   User,
@@ -101,10 +101,24 @@ function AuthProvider({ children }: AuthProviderProps) {
     []
   );
 
-  const logout = useCallback(() => {
-    clearToken();
-    setUser(null);
-  }, []);
+  const logout = useCallback(async () => {
+    const token = getToken();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      if (authEnabled && token) {
+        await api("/api/logout", { method: "POST", signal: controller.signal });
+      }
+    } catch (err) {
+      console.warn("Server logout could not be confirmed", err);
+    } finally {
+      window.clearTimeout(timeout);
+      if (getToken() === token || !getToken()) {
+        clearToken();
+        setUser(null);
+      }
+    }
+  }, [authEnabled]);
 
   return (
     <AuthContext.Provider

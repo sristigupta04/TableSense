@@ -814,6 +814,7 @@ export function TeamManagement() {
               : "Refresh team"}
           </button>
 
+          <Link to="/account/security" className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-semibold !text-orange-700 !no-underline">Invite staff</Link>
           <Link
             to="/waiter"
             className="inline-flex items-center gap-2 rounded-xl bg-orange-500 px-4 py-3 text-sm font-semibold !text-white !no-underline hover:bg-orange-600"

@@ -7,7 +7,7 @@ from datetime import timedelta
 from pydantic import BaseModel, Field
 
 from fastapi import (
-    Depends, FastAPI, HTTPException, Query,
+    Depends, FastAPI, HTTPException, Query, Request,
     WebSocket, WebSocketDisconnect
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,9 +22,12 @@ from .models import CleaningAssignment, PushSub, Setting, User, Visit
 from .schemas import EventIn, HeartbeatIn, LoginIn, PushSubIn, SettingsIn
 from .security import (
     check_ingest_key, current_user, decode_token,
-    hash_password, make_token, require_role, verify_password
+    hash_password, make_token, require_role, verify_password, issue_session, record_activity
 )
 
+from .accounts import router as accounts_router
+from .accounts import router as accounts_router
+from .oauth import router as oauth_router
 MANAGER = require_role("manager")
 STAFF = require_role("manager", "waiter")
 
@@ -104,13 +107,14 @@ async def lifespan(app: FastAPI):
 
     task.cancel()
 
-
 app = FastAPI(
     title="TableSense API",
     version="1.0",
     lifespan=lifespan
 )
 
+app.include_router(accounts_router)
+app.include_router(oauth_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "*").split(","),
@@ -131,19 +135,18 @@ def health():
 
 
 @app.post("/api/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
-    u = db.scalars(
-        select(User).where(User.username == body.username)
-    ).first()
-
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
+    username = body.username.strip()
+    u = db.scalar(select(User).where(User.username == username))
+    if not u and "@" in username:
+        u = db.scalar(select(User).where(User.username == username.lower()))
+    device = request.headers.get("user-agent", "")[:300]
     if not u or not verify_password(body.password, u.password_hash):
+        if u:
+            record_activity(db, u.id, "LOGIN_FAILED", device)
+            db.commit()
         raise HTTPException(401, "Wrong username or password")
-
-    return {
-        "token": make_token(u.username, u.role),
-        "role": u.role,
-        "username": u.username
-    }
+    return {"token": issue_session(db, u, device), "username": u.username, "role": u.role}
 
 
 @app.get("/api/me")
@@ -312,7 +315,7 @@ async def waiter_arrived(
     if visit is None:
         raise HTTPException(400, "No active visit found")
 
-    if visit.assigned_waiter and user["role"] == "waiter":
+    if user["role"] == "waiter":
         if visit.assigned_waiter != user["username"]:
             raise HTTPException(
                 403,
@@ -348,8 +351,11 @@ async def served(
 
     visit = get_open_visit(db, table_id)
 
+    if visit is None and user["role"] == "waiter":
+        raise HTTPException(403, "This service task is not assigned to you")
+
     if visit is not None:
-        if visit.assigned_waiter and user["role"] == "waiter":
+        if user["role"] == "waiter":
             if visit.assigned_waiter != user["username"]:
                 raise HTTPException(
                     403,
@@ -538,7 +544,13 @@ async def ws_endpoint(ws: WebSocket, token: str | None = None):
             })
 
         while True:
-            await ws.receive_text()
+            try:
+                await asyncio.wait_for(ws.receive_text(), timeout=5)
+            except asyncio.TimeoutError:
+                pass
+            if config.AUTH_ENABLED and not await asyncio.to_thread(decode_token, token or ""):
+                await ws.close(code=4401)
+                break
 
     except WebSocketDisconnect:
         pass

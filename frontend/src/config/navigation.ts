@@ -110,6 +110,20 @@ export const navigationGroups: NavigationGroup[] = [
         icon: "settings",
         roles: ["manager", "waiter"],
       },
+      {
+        id: "account-activity",
+        label: "Account Activity",
+        path: "/account/activity",
+        icon: "dashboard",
+        roles: ["manager", "waiter"],
+      },
+      {
+        id: "account-security",
+        label: "Security",
+        path: "/account/security",
+        icon: "settings",
+        roles: ["manager", "waiter"],
+      },
     ],
   },
 ];

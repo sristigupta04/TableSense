@@ -308,7 +308,7 @@ export function DashboardLayout({
   const location = useLocation();
 
   const { user } = useAuth();
-  const { alerts, connected } = useLive();
+  const { alerts, tables, connected } = useLive();
 
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(getSavedSidebarPreference);
@@ -322,8 +322,12 @@ export function DashboardLayout({
   const [notificationsOpen, setNotificationsOpen] =
     useState(false);
 
-  const activeAlerts = alerts.filter(
-    (alert) => !alert.resolved
+  const activeAlerts = alerts.filter((alert) =>
+    !alert.resolved && (user?.role === "manager" || (
+      alert.role === "waiter" && tables.some(table =>
+        table.table_id === alert.table_id && table.assigned_waiter === user?.username
+      )
+    ))
   );
 
   const displayedNotificationCount =

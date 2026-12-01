@@ -89,7 +89,7 @@ export function Login() {
               htmlFor="username"
               className="!m-0 text-sm font-medium text-neutral-800"
             >
-              Username
+              Email or username
             </label>
 
             <input
@@ -97,7 +97,7 @@ export function Login() {
               name="username"
               type="text"
               autoComplete="username"
-              placeholder="Enter your username"
+              placeholder="Email or username"
               value={username}
               disabled={loading}
               required

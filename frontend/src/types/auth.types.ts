@@ -48,5 +48,5 @@ export interface AuthContextValue {
     password: string
   ) => Promise<void>;
 
-  logout: () => void;
+  logout: () => Promise<void>;
 }

@@ -64,8 +64,8 @@ function ProfileMenu({
 
   const isManager = user.role === "manager";
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     setConfirmLogout(false);
     onClose();
 
@@ -148,9 +148,18 @@ function ProfileMenu({
               className={itemClassName}
             >
               <MenuIcon name="dashboard" />
-              <span>Dashboard</span>
+              <span>{isManager ? "Dashboard" : "Waiter Dashboard"}</span>
             </Link>
 
+            <Link to="/profile" onClick={onClose} className={itemClassName}>
+              <MenuIcon name="profile" /><span>My Profile</span>
+            </Link>
+            <Link to="/account/activity" onClick={onClose} className={itemClassName}>
+              <MenuIcon name="history" /><span>Account Activity</span>
+            </Link>
+            <Link to="/account/security" onClick={onClose} className={itemClassName}>
+              <MenuIcon name="shield" /><span>Security</span>
+            </Link>
             {isManager && (
               <Link
                 to="/settings"
@@ -213,9 +222,12 @@ function ProfileMenu({
 function MenuIcon({
   name,
 }: {
-  name: "dashboard" | "settings" | "logout";
+  name: "dashboard" | "settings" | "logout" | "profile" | "history" | "shield";
 }) {
   const icons = {
+    profile: <><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
+    history: <><path d="M3 12a9 9 0 1 1 3 7M3 4v8h8"/><path d="M12 7v5l3 2"/></>,
+    shield: <><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></>,
     dashboard: (
       <>
         <rect x="3" y="3" width="7" height="7" rx="1.5" />
