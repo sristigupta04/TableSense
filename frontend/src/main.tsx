@@ -1,15 +1,41 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+
 import App from "./App";
+
+// Keep legacy dashboard styles until all pages are migrated.
 import "./styles.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// Global styles and Tailwind CSS.
+import "./styles/globals.css";
+
+const root = document.getElementById("root");
+
+if (!root) {
+  throw new Error("TableSense root element was not found.");
+}
+
+ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <App />
   </React.StrictMode>
 );
 
-// Register the service worker early so push works on the waiter's phone.
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+// Register the service worker for push notifications.
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+
+  navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}sw.js`)
+    .catch((error) => {
+      console.warn("Service worker registration failed:", error);
+    });
+}
+
+if (document.readyState === "complete") {
+  registerServiceWorker();
+} else {
+  window.addEventListener("load", registerServiceWorker, {
+    once: true,
+  });
 }

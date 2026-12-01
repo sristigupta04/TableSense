@@ -1,0 +1,223 @@
+/* Password strength indicator */
+
+.password-strength {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.password-strength__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  color: #737373;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.password-strength__label {
+  font-weight: 600;
+}
+
+.password-strength__meter {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.password-strength__segment {
+  height: 5px;
+  border-radius: 6px;
+  background: #e5e5e5;
+  transition: background-color 200ms ease;
+}
+
+/* Password requirements */
+
+.password-strength__requirements {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-strength__requirement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  color: #737373;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.password-strength__requirement > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+
+  font-size: 14px;
+}
+
+.password-strength__requirement.is-met {
+  color: #15803d;
+}
+
+.password-strength__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Social authentication */
+
+.social-login {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.social-login__divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.social-login__divider span {
+  flex: 1;
+  height: 1px;
+  background: #e5e5e5;
+}
+
+.social-login__divider p {
+  margin: 0;
+  color: #737373;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Google and Apple buttons */
+
+.social-login__buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.social-login__buttons .ui-button {
+  min-height: 50px;
+  padding: 12px 16px;
+
+  background: #ffffff;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+
+  color: #171717;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.social-login__buttons .ui-button:hover:not(:disabled) {
+  background: #f7f7f7;
+  border-color: #c4c4c4;
+}
+
+.social-login__buttons .ui-button__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.social-login__buttons .ui-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.social-login__notice {
+  margin: 0;
+
+  color: #737373;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* Authentication links */
+
+.auth-form__options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.auth-link {
+  color: #b84b22;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+.auth-link:focus-visible {
+  outline: 2px solid #f36b36;
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+
+/* Mobile adjustments */
+
+@media (max-width: 480px) {
+  .social-login {
+    gap: 16px;
+    margin-top: 20px;
+  }
+
+  .social-login__buttons {
+    gap: 10px;
+  }
+
+  .social-login__buttons .ui-button {
+    padding: 12px;
+    font-size: 13px;
+  }
+
+  .password-strength__requirements {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 340px) {
+  .social-login__buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Reduced motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .password-strength__segment {
+    transition: none;
+  }
+}

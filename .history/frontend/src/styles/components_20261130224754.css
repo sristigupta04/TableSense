@@ -1,0 +1,390 @@
+/* Shared component colors */
+
+:root {
+  --ui-primary: #f36b36;
+  --ui-primary-hover: #df5928;
+  --ui-text: #171717;
+  --ui-muted: #737373;
+  --ui-border: #e5e5e5;
+  --ui-surface: #f7f7f7;
+  --ui-white: #ffffff;
+  --ui-danger: #dc2626;
+  --ui-radius: 10px;
+  --ui-transition: 180ms ease;
+}
+
+/* Buttons */
+
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius);
+
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+
+  cursor: pointer;
+  user-select: none;
+
+  transition:
+    background-color var(--ui-transition),
+    border-color var(--ui-transition),
+    box-shadow var(--ui-transition),
+    transform var(--ui-transition);
+}
+
+.ui-button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ui-button:focus-visible {
+  outline: 3px solid rgba(243, 107, 54, 0.3);
+  outline-offset: 3px;
+}
+
+/* Button variants */
+
+.ui-button--primary {
+  background: var(--ui-primary);
+  color: var(--ui-white);
+}
+
+.ui-button--primary:hover:not(:disabled) {
+  background: var(--ui-primary-hover);
+}
+
+.ui-button--secondary {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.ui-button--secondary:hover:not(:disabled) {
+  background: #ededed;
+}
+
+.ui-button--outline {
+  background: transparent;
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.ui-button--outline:hover:not(:disabled) {
+  background: var(--ui-surface);
+  border-color: #c7c7c7;
+}
+
+.ui-button--ghost {
+  background: transparent;
+  color: var(--ui-text);
+}
+
+.ui-button--ghost:hover:not(:disabled) {
+  background: var(--ui-surface);
+}
+
+.ui-button--danger {
+  background: var(--ui-danger);
+  color: var(--ui-white);
+}
+
+.ui-button--danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+/* Button sizes */
+
+.ui-button--sm {
+  min-height: 34px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.ui-button--md {
+  min-height: 42px;
+  padding: 10px 18px;
+}
+
+.ui-button--lg {
+  min-height: 50px;
+  padding: 13px 22px;
+  font-size: 15px;
+}
+
+.ui-button--full {
+  width: 100%;
+}
+
+.ui-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ui-button--loading:disabled {
+  cursor: wait;
+  opacity: 0.8;
+}
+
+.ui-button__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ui-button__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ui-button__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Loading spinner */
+
+.ui-button__spinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+
+  animation: ui-spin 0.75s linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Form fields */
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ui-field--full {
+  width: 100%;
+}
+
+.ui-field__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ui-field__required {
+  color: var(--ui-danger);
+}
+
+/* Input fields */
+
+.ui-input__wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.ui-input {
+  display: block;
+  box-sizing: border-box;
+
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 12px 14px;
+
+  background: var(--ui-white);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+
+  outline: none;
+
+  transition:
+    border-color var(--ui-transition),
+    box-shadow var(--ui-transition),
+    background-color var(--ui-transition);
+}
+
+.ui-input::placeholder {
+  color: #a3a3a3;
+  opacity: 1;
+}
+
+.ui-input:hover:not(:disabled):not(:focus) {
+  border-color: #c4c4c4;
+}
+
+.ui-input:focus {
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 3px rgba(243, 107, 54, 0.12);
+}
+
+.ui-input:disabled {
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+  cursor: not-allowed;
+}
+
+.ui-input[readonly] {
+  background: var(--ui-surface);
+}
+
+/* Input icons */
+
+.ui-input__icon {
+  position: absolute;
+  top: 50%;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  color: var(--ui-muted);
+  transform: translateY(-50%);
+}
+
+.ui-input__icon--left {
+  left: 14px;
+  pointer-events: none;
+}
+
+.ui-input__icon--right {
+  right: 10px;
+}
+
+.ui-input__icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ui-input--left-icon {
+  padding-left: 44px;
+}
+
+.ui-input--right-icon {
+  padding-right: 54px;
+}
+
+/* Validation messages */
+
+.ui-field__helper {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ui-field__error {
+  color: var(--ui-danger);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ui-field--error .ui-input {
+  border-color: var(--ui-danger);
+}
+
+.ui-field--error .ui-input:focus {
+  border-color: var(--ui-danger);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
+}
+
+.ui-field--disabled .ui-field__label {
+  color: var(--ui-muted);
+}
+
+/* Password visibility toggle */
+
+.ui-password-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 36px;
+  height: 36px;
+  padding: 0;
+
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+
+  color: var(--ui-muted);
+  cursor: pointer;
+
+  transition:
+    color var(--ui-transition),
+    background-color var(--ui-transition);
+}
+
+.ui-password-toggle:hover:not(:disabled) {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.ui-password-toggle:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+
+.ui-password-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Mobile adjustments */
+
+@media (max-width: 480px) {
+  .ui-input {
+    min-height: 50px;
+    font-size: 16px;
+  }
+
+  .ui-button--lg {
+    min-height: 50px;
+  }
+}
+
+/* Reduced motion accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-button,
+  .ui-input,
+  .ui-password-toggle {
+    transition: none;
+  }
+
+  .ui-button:active:not(:disabled) {
+    transform: none;
+  }
+
+  .ui-button__spinner {
+    animation: none;
+  }
+}

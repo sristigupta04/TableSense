@@ -1,23 +1,78 @@
-export type TState = "FREE" | "OCCUPIED" | "SERVICE_DUE" | "EATING" | "NEEDS_CLEARING" | "READY";
+// Shared backend types used throughout TableSense.
+
+export type UserRole = "manager" | "waiter";
+
+export type TState =
+  | "FREE"
+  | "OCCUPIED"
+  | "SERVICE_DUE"
+  | "EATING"
+  | "NEEDS_CLEARING"
+  | "READY";
+
+export type AlertLevel =
+  | "info"
+  | "warning"
+  | "critical";
+
+export type LayoutShape = "round" | "rect";
+
+export type TableServiceAction =
+  | "assign"
+  | "arrived"
+  | "served"
+  | "cleaned";
+
+
+// Authentication
+
+export interface User {
+  username: string;
+  role: UserRole;
+}
+
+
+// Restaurant table information
 
 export interface Table {
   table_id: string;
   state: TState;
   raw_state: TState;
+
   since: string | null;
   seated_since: string | null;
   seated_seconds: number;
+
   service_due: boolean;
   served: boolean;
+
   people_count: number;
   dishes_detected: boolean;
   confidence: number;
+
+  assigned_waiter?: string | null;
+  waiter_arrived_at?: string | null;
+  response_remaining_seconds?: number;
 }
+
+export interface TableSnapshot extends Table {
+  assigned_waiter: string | null;
+  waiter_arrived_at: string | null;
+  response_remaining_seconds: number;
+}
+
+export interface TablesResponse {
+  tables: TableSnapshot[];
+  queue_count: number;
+}
+
+
+// Restaurant alerts
 
 export interface Alert {
   id: number;
   type: string;
-  level: "info" | "warning" | "critical";
+  level: AlertLevel;
   role: string;
   table_id: string;
   message: string;
@@ -25,16 +80,68 @@ export interface Alert {
   resolved: boolean;
 }
 
-export interface LayoutTable { id: string; x: number; y: number; shape: "round" | "rect"; seats: number }
-export interface Layout { width: number; height: number; door: { x: number; y: number }; tables: LayoutTable[] }
 
-export interface QueueInfo { queue_count: number; next_free_table: string | null; eta_minutes: number | null; median_dining_minutes: number }
+// Restaurant layout
 
-export interface User { username: string; role: "manager" | "waiter" }
+export interface LayoutPoint {
+  x: number;
+  y: number;
+}
+
+export interface LayoutTable extends LayoutPoint {
+  id: string;
+  shape: LayoutShape;
+  seats: number;
+}
+
+export interface Layout {
+  width: number;
+  height: number;
+  door: LayoutPoint;
+  tables: LayoutTable[];
+}
+
+
+// Queue information
+
+export interface QueueInfo {
+  queue_count: number;
+  next_free_table: string | null;
+  eta_minutes: number | null;
+  median_dining_minutes: number;
+}
+
+
+// Waiter management
+
+export interface Waiter {
+  username: string;
+}
+
+export interface AssignWaiterRequest {
+  waiter_username: string;
+}
+
+
+// Shared status labels
 
 export const STATE_LABEL: Record<TState, string> = {
-  FREE: "Free", OCCUPIED: "Occupied", SERVICE_DUE: "Needs service", EATING: "Eating", NEEDS_CLEARING: "To clear", READY: "Ready",
+  FREE: "Free",
+  OCCUPIED: "Occupied",
+  SERVICE_DUE: "Needs service",
+  EATING: "Eating",
+  NEEDS_CLEARING: "To clear",
+  READY: "Ready",
 };
+
+
+// Consistent status colors for 2D and 3D views.
+
 export const STATE_COLOR: Record<TState, string> = {
-  FREE: "#22c55e", READY: "#14b8a6", OCCUPIED: "#3b82f6", EATING: "#6366f1", NEEDS_CLEARING: "#f59e0b", SERVICE_DUE: "#ef4444",
+  FREE: "#22c55e",
+  READY: "#14b8a6",
+  OCCUPIED: "#3b82f6",
+  EATING: "#6366f1",
+  NEEDS_CLEARING: "#f59e0b",
+  SERVICE_DUE: "#ef4444",
 };
