@@ -1,9 +1,6 @@
-
 """Table state machine: noisy per-frame counts -> stable table states.
 
 States: FREE, OCCUPIED, EATING, NEEDS_CLEARING, READY.
-
-No AI libraries are imported here, so it is fully unit-testable.
 """
 
 from collections import deque
@@ -80,6 +77,10 @@ class TableStateMachine:
 
         self.people = 0
         self.dishes = False
+        # Once dishes are reliably observed during a seating cycle, remember
+        # that evidence while people remain seated. This tolerates brief
+        # occlusion or missed dish detections.
+        self._dish_seen_at: float | None = None
 
     def _smooth(self, t: float, people: int, dishes: bool):
         self.samples.append((t, max(0, int(people)), bool(dishes)))
@@ -104,8 +105,15 @@ class TableStateMachine:
         p, d, prev = self.people, self.dishes, self.state
 
         if p > 0:
-            if prev == "EATING" or d:
+            # A new seating cycle must first become OCCUPIED.
+            if prev == "EATING":
                 return "EATING"
+
+            # Dish evidence is latched for the current visit. Start the
+            # EATING confirmation only after OCCUPIED has been established.
+            if prev == "OCCUPIED" and self._dish_seen_at is not None:
+                return "EATING"
+
             return "OCCUPIED"
 
         if prev in OCCUPIED_LIKE:
@@ -138,13 +146,24 @@ class TableStateMachine:
         self._smooth(t, people, dishes)
         raw = self._raw(t)
 
+        # _smooth() already requires dish evidence in at least half of the
+        # active window. Remember that evidence so short occlusions do not
+        # continually restart the EATING hold timer.
+        if (
+            raw == "OCCUPIED"
+            and self.people > 0
+            and self.dishes
+            and self._dish_seen_at is None
+        ):
+            self._dish_seen_at = t
+
         if raw == self.state:
             self._cand = None
 
             # Report both increases and decreases in headcount.
             if (
                 self.state in OCCUPIED_LIKE
-                and self.people > self._last_people_sent
+                and self.people != self._last_people_sent
                 and t - self._last_count_sent_t
                 >= self.cfg.count_update_seconds
             ):
@@ -165,6 +184,11 @@ class TableStateMachine:
             self.state = raw
             self.since = t
             self._cand = None
+
+            # Dish evidence is visit-scoped. Clear it once the guests have
+            # left and the table moves into its cleaning/ready lifecycle.
+            if self.state not in OCCUPIED_LIKE:
+                self._dish_seen_at = None
 
             self._last_people_sent = self.people
             self._last_count_sent_t = t

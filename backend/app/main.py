@@ -18,7 +18,7 @@ from . import analytics, config
 from .alerts import engine as alert_engine, hub, push_all, snapshot_message
 from .db import Base, SessionLocal, engine, get_db
 from .live import apply_event, get_settings, layout, store, utcnow
-from .models import PushSub, Setting, User, Visit
+from .models import CleaningAssignment, PushSub, Setting, User, Visit
 from .schemas import EventIn, HeartbeatIn, LoginIn, PushSubIn, SettingsIn
 from .security import (
     check_ingest_key, current_user, decode_token,
@@ -244,8 +244,8 @@ async def assign_waiter(
     if table is None:
         raise HTTPException(404, "Unknown table")
 
-    if table["state"] not in {"OCCUPIED", "EATING", "SERVICE_DUE"}:
-        raise HTTPException(400, "Waiter can only be assigned to an occupied table")
+    if table["state"] not in {"OCCUPIED", "EATING", "SERVICE_DUE", "NEEDS_CLEARING"}:
+        raise HTTPException(400, "Waiter can only be assigned to an occupied or cleaning table")
 
     waiter = db.scalars(
         select(User).where(
@@ -257,15 +257,34 @@ async def assign_waiter(
     if waiter is None:
         raise HTTPException(404, "Waiter not found")
 
-    visit = get_open_visit(db, table_id)
-
-    if visit is None:
-        raise HTTPException(400, "No active visit found for this table")
-
-    visit.assigned_waiter = waiter.username
-    db.commit()
-
-    table["assigned_waiter"] = waiter.username
+    if table["state"] == "NEEDS_CLEARING":
+        assignment = db.get(CleaningAssignment, table_id)
+        if assignment is None:
+            assignment = CleaningAssignment(
+                table_id=table_id,
+                waiter_username=waiter.username,
+            )
+            db.add(assignment)
+        else:
+            assignment.waiter_username = waiter.username
+            assignment.assigned_at = utcnow()
+        db.commit()
+        table["assigned_waiter"] = waiter.username
+    else:
+        visit = get_open_visit(db, table_id)
+        if visit is None:
+            visit_start = table.get("visit_start") or table.get("since") or utcnow()
+            visit = Visit(
+                table_id=table_id,
+                start=visit_start,
+                people=max(1, table.get("people_count", 0)),
+            )
+            db.add(visit)
+            db.flush()
+            table["visit_start"] = visit_start
+        visit.assigned_waiter = waiter.username
+        db.commit()
+        table["assigned_waiter"] = waiter.username
 
     await hub.broadcast(snapshot_message(db))
 
@@ -361,6 +380,16 @@ async def cleaned(
 
     if table is None:
         raise HTTPException(404, "Unknown table")
+
+    if table["state"] != "NEEDS_CLEARING":
+        raise HTTPException(400, "Only tables needing clearing can be marked clean")
+
+    assignment = db.get(CleaningAssignment, table_id)
+    if user["role"] == "waiter":
+        if assignment is None or assignment.waiter_username != user["username"]:
+            raise HTTPException(403, "This cleaning task is not assigned to you")
+    if assignment is not None:
+        db.delete(assignment)
 
     apply_event(
         db,

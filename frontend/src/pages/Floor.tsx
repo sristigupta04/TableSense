@@ -430,6 +430,50 @@ export default function Floor() {
         </section>
 
         <section className="card">
+          <div className="card-head">
+            <h3>Cleaning assignments</h3>
+            <span className="pill">{tables.filter((t) => t.state === "NEEDS_CLEARING").length} pending</span>
+          </div>
+          {tables.filter((t) => t.state === "NEEDS_CLEARING").length === 0 ? (
+            <p className="muted">No tables waiting for cleaning.</p>
+          ) : (
+            <div className="wlist">
+              {tables.filter((t) => t.state === "NEEDS_CLEARING").map((table) => {
+                const assigned = (table as Table & { assigned_waiter?: string | null }).assigned_waiter;
+                return (
+                  <article className="wcard" key={table.table_id}>
+                    <div className="wtop">
+                      <h3>{table.table_id}</h3>
+                      <span className="pill">{assigned ? "Assigned" : "Unassigned"}</span>
+                    </div>
+                    <p className="muted">Needs clearing · Assigned waiter: <strong>{assigned || "Not assigned"}</strong></p>
+                    <div className="wbtns">
+                      <select
+                        className="input"
+                        value={selected[table.table_id] || assigned || ""}
+                        onChange={(event) => setSelected((old) => ({ ...old, [table.table_id]: event.target.value }))}
+                      >
+                        <option value="">Select waiter</option>
+                        {waiters.map((waiter) => (
+                          <option key={waiter.username} value={waiter.username}>{waiter.username}</option>
+                        ))}
+                      </select>
+                      <button
+                        className="btn"
+                        disabled={busy === table.table_id || waiters.length === 0}
+                        onClick={() => assignWaiter(table.table_id, assigned)}
+                      >
+                        {busy === table.table_id ? "Assigning..." : "Assign waiter"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="card">
           <h3>Alerts</h3>
 
           {alerts.length === 0 && (

@@ -49,10 +49,8 @@ export interface Table {
   people_count: number;
   dishes_detected: boolean;
   confidence: number;
-
   assigned_waiter?: string | null;
   waiter_arrived_at?: string | null;
-  response_remaining_seconds?: number;
 }
 
 export interface TableSnapshot extends Table {
