@@ -9,7 +9,7 @@
   --color-surface: #f7f7f7;
   --color-surface-hover: #f0f0f0;
 
-  /* Typography */
+  /* Text colors */
   --color-text: #171717;
   --color-text-secondary: #525252;
   --color-text-muted: #737373;
@@ -24,11 +24,13 @@
   --color-danger: #dc2626;
   --color-info: #2563eb;
 
-  /* Restaurant table states */
+  /* Restaurant table states — matches types.ts */
   --table-available: #22c55e;
-  --table-occupied: #f97316;
-  --table-cleaning: #eab308;
+  --table-occupied: #3b82f6;
+  --table-eating: #6366f1;
+  --table-cleaning: #f59e0b;
   --table-alert: #ef4444;
+  --table-ready: #14b8a6;
   --table-unknown: #94a3b8;
 
   /* Typography */
@@ -70,12 +72,12 @@
   --navbar-height: 72px;
   --content-max-width: 1600px;
 
-  /* Animation */
+  /* Transitions */
   --transition-fast: 150ms ease;
   --transition-normal: 250ms ease;
   --transition-slow: 400ms ease;
 
-  /* Layers */
+  /* Stacking order */
   --z-dropdown: 100;
   --z-sidebar: 200;
   --z-modal: 300;

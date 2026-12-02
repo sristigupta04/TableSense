@@ -1,30 +1,18 @@
+# Private environment configuration
+.env
+.env.*
+!.env.examplee
+# Private configuration
+.env
+.env.*
+!.env.example
+
+# Editor history
+.history/
+.vscode/
+
+# Dependencies and cache
+node_modules/
 .venv/
 __pycache__/
 *.pyc
-.pytest_cache/
-node_modules/
-frontend/dist/
-.env
-backend/data/*.db
-backend/data/forecast.json
-data/*
-!data/.gitkeep
-runs/
-*.pt
-*.mp4
-*.avi
-vision/zones.json
-# IDE
-.vscode/
-.idea/
-
-# Logs
-*.log
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Python virtual environment variants
-venv/
-.history/

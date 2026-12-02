@@ -64,6 +64,13 @@ const icons: Record<IconName, ReactNode> = {
     </>
   ),
 
+  spatial: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+      <path d="M3 8v9l9 5 9-5V8M12 13v9" />
+    </>
+  ),
+
   waiter: (
     <>
       <circle cx="9" cy="7" r="3" />
@@ -82,6 +89,13 @@ const icons: Record<IconName, ReactNode> = {
   ),
 
   bell: (
+    <>
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+      <path d="M10 21h4" />
+    </>
+  ),
+
+  notifications: (
     <>
       <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
       <path d="M10 21h4" />
@@ -111,6 +125,17 @@ const icons: Record<IconName, ReactNode> = {
     <>
       <circle cx="12" cy="7" r="4" />
       <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
+    </>
+  ),
+
+  activity: (
+    <path d="M3 12h4l3-7 4 14 3-7h4" />
+  ),
+
+  security: (
+    <>
+      <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+      <path d="m9 12 2 2 4-4" />
     </>
   ),
 
