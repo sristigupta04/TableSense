@@ -16,3 +16,19 @@ node_modules/
 .venv/
 __pycache__/
 *.pyc
+
+# Local backups
+frontend-backup/
+
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+
+# Editor history
+.history/
+
+# Private configuration
+.env
+.env.*
+!.env.example
