@@ -1,0 +1,7 @@
+/api/* https://YOUR-BACKEND.onrender.com/api/:splat 200!
+/* /index.html 200
+EOF~mkdir -p frontend/public
+
+cat > frontend/public/_redirects <<'EOF'
+/api/* https://YOUR-BACKEND.onrender.com/api/:splat 200!
+/* /index.html 200

@@ -13,18 +13,12 @@ import type {
   WebSocketMessage,
 } from "../types/websocket.types";
 
+const productionSocketUrl = (
+  import.meta.env.VITE_WS_URL || ""
+).trim();
 
-// Build the existing backend WebSocket URL.
-// Use the Vite proxy by default.
-
-export function buildWebSocketUrl(
-  customUrl?: string,
-  token?: string | null
-): string {
-  const url = new URL(
-    customUrl || WEBSOCKET_CONFIG.path,
-    window.location.origin
-  );
+function normalizeSocketUrl(value: string): URL {
+  const url = new URL(value, window.location.origin);
 
   if (url.protocol === "http:") {
     url.protocol = "ws:";
@@ -34,35 +28,48 @@ export function buildWebSocketUrl(
     url.protocol = "wss:";
   }
 
-  if (
-    url.protocol !== "ws:" &&
-    url.protocol !== "wss:"
-  ) {
-    throw new Error(
-      "Invalid WebSocket protocol."
-    );
-  }
-
-  const expectedProtocol =
-    window.location.protocol === "https:"
-      ? "wss:"
-      : "ws:";
-
-  // Prevent sending the session token to an
-  // unexpected external server.
-  if (
-    url.host !== window.location.host ||
-    url.protocol !== expectedProtocol
-  ) {
-    throw new Error(
-      "WebSocket must use the application origin."
-    );
+  if (!["ws:", "wss:"].includes(url.protocol)) {
+    throw new Error("Invalid WebSocket protocol.");
   }
 
   if (url.username || url.password) {
-    throw new Error(
-      "WebSocket URL must not contain credentials."
-    );
+    throw new Error("WebSocket URL cannot contain credentials.");
+  }
+
+  if (
+    window.location.protocol === "https:" &&
+    url.protocol !== "wss:"
+  ) {
+    throw new Error("A secure WebSocket connection is required.");
+  }
+
+  return url;
+}
+
+export function buildWebSocketUrl(
+  customUrl?: string,
+  token?: string | null
+): string {
+  const url = normalizeSocketUrl(
+    customUrl || productionSocketUrl || WEBSOCKET_CONFIG.path
+  );
+
+  const localUrl = normalizeSocketUrl(window.location.origin);
+
+  const trustedUrl = productionSocketUrl
+    ? normalizeSocketUrl(productionSocketUrl)
+    : null;
+
+  const isLocal = url.origin === localUrl.origin;
+
+  const isTrusted =
+    trustedUrl !== null &&
+    url.origin === trustedUrl.origin &&
+    url.pathname === trustedUrl.pathname;
+
+  // Never send session tokens to an untrusted server.
+  if (!isLocal && !isTrusted) {
+    throw new Error("Untrusted WebSocket endpoint.");
   }
 
   url.hash = "";
@@ -75,58 +82,37 @@ export function buildWebSocketUrl(
   return url.toString();
 }
 
-
-// Keep invalid timer settings from creating
-// excessively frequent connection attempts.
-
 function positiveNumber(
   value: number | undefined,
   fallback: number
 ): number {
-  return (
-    typeof value === "number" &&
+  return typeof value === "number" &&
     Number.isFinite(value) &&
     value > 0
-  )
     ? value
     : fallback;
 }
-
-
-// Shared WebSocket connection manager.
 
 export class WebSocketService {
   private socket: WebSocket | null = null;
 
   private heartbeatTimer: number | null = null;
-
   private reconnectTimer: number | null = null;
-
   private connectionTimer: number | null = null;
 
   private active = false;
-
-  // Each connection receives its own generation.
-  // Old socket callbacks cannot update a new session.
   private generation = 0;
 
-  private connection =
-    createInitialConnectionInfo();
-
+  private connection = createInitialConnectionInfo();
   private handlers: WebSocketHandlers;
 
   private readonly options: WebSocketOptions;
-
   private readonly heartbeatInterval: number;
-
   private readonly initialReconnectDelay: number;
-
   private readonly maxReconnectDelay: number;
-
   private readonly connectionTimeout = 15_000;
 
   private reconnectDelay: number;
-
 
   constructor(
     options: WebSocketOptions = {},
@@ -159,27 +145,16 @@ export class WebSocketService {
       )
     );
 
-    this.reconnectDelay =
-      this.initialReconnectDelay;
+    this.reconnectDelay = this.initialReconnectDelay;
   }
 
-
-  // Update callbacks without opening another socket.
-
-  setHandlers(
-    handlers: WebSocketHandlers
-  ): void {
+  setHandlers(handlers: WebSocketHandlers): void {
     this.handlers = handlers;
   }
 
-
-  getConnectionInfo():
-    WebSocketConnectionInfo {
-    return {
-      ...this.connection,
-    };
+  getConnectionInfo(): WebSocketConnectionInfo {
+    return { ...this.connection };
   }
-
 
   isConnected(): boolean {
     return (
@@ -188,23 +163,15 @@ export class WebSocketService {
     );
   }
 
-
   isActive(): boolean {
     return this.active;
   }
 
-
-  // Start only one connection per service instance.
-
   connect(): void {
-    if (this.active) {
-      return;
-    }
+    if (this.active) return;
 
     this.active = true;
-
-    this.reconnectDelay =
-      this.initialReconnectDelay;
+    this.reconnectDelay = this.initialReconnectDelay;
 
     this.updateConnection({
       state: "connecting",
@@ -214,20 +181,13 @@ export class WebSocketService {
       error: null,
     });
 
-    if (!this.active) {
-      return;
+    if (this.active) {
+      this.openSocket();
     }
-
-    this.openSocket();
   }
 
-
-  // Create a new socket using the latest session token.
-
   private openSocket(): void {
-    if (!this.active || this.socket) {
-      return;
-    }
+    if (!this.active || this.socket) return;
 
     this.clearReconnectTimer();
 
@@ -240,17 +200,12 @@ export class WebSocketService {
         ? this.options.getToken()
         : getToken();
 
-      url = buildWebSocketUrl(
-        this.options.url,
-        token
-      );
+      url = buildWebSocketUrl(this.options.url, token);
     } catch {
       this.active = false;
 
       this.reportError(
-        new Error(
-          "Unable to configure the live connection."
-        )
+        new Error("Unable to configure the live connection.")
       );
 
       return;
@@ -262,180 +217,91 @@ export class WebSocketService {
       socket = new WebSocket(url);
     } catch {
       this.reportError(
-        new Error(
-          "Unable to create the live connection."
-        )
+        new Error("Unable to create the live connection.")
       );
 
       this.scheduleReconnect();
-
       return;
     }
 
     this.socket = socket;
-
-    this.startConnectionTimeout(
-      socket,
-      generation
-    );
-
-
-    // Connection established.
+    this.startConnectionTimeout(socket, generation);
 
     socket.onopen = () => {
-      if (
-        !this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
-        return;
-      }
+      if (!this.isCurrentSocket(socket, generation)) return;
 
       this.clearConnectionTimer();
-
-      this.reconnectDelay =
-        this.initialReconnectDelay;
+      this.reconnectDelay = this.initialReconnectDelay;
 
       this.updateConnection({
         state: "connected",
-
         connected: true,
-
         reconnectAttempts: 0,
-
-        lastConnectedAt:
-          new Date().toISOString(),
-
+        lastConnectedAt: new Date().toISOString(),
         closeCode: null,
-
         error: null,
       });
 
-      if (
-        !this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
-        return;
-      }
+      if (!this.isCurrentSocket(socket, generation)) return;
 
-      this.startHeartbeat(
-        socket,
-        generation
-      );
-
+      this.startHeartbeat(socket, generation);
       this.handlers.onOpen?.();
     };
 
-
-    // Validate every incoming backend message.
-
     socket.onmessage = (event) => {
-      if (
-        !this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
-        return;
-      }
+      if (!this.isCurrentSocket(socket, generation)) return;
 
-      const result =
-        parseWebSocketMessage(event.data);
+      const result = parseWebSocketMessage(event.data);
 
       if (!result.ok) {
-        this.handlers.onInvalidMessage?.(
-          result.reason
-        );
-
+        this.handlers.onInvalidMessage?.(result.reason);
         return;
       }
 
       this.updateConnection({
-        lastMessageAt:
-          new Date().toISOString(),
+        lastMessageAt: new Date().toISOString(),
       });
 
-      if (
-        this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
+      if (this.isCurrentSocket(socket, generation)) {
         this.dispatchMessage(result.message);
       }
     };
 
-
-    // Browser WebSocket errors do not expose
-    // detailed HTTP handshake information.
-
     socket.onerror = () => {
-      if (
-        !this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
-        return;
-      }
+      if (!this.isCurrentSocket(socket, generation)) return;
 
       this.reportError(
-        new Error(
-          "The live connection encountered an error."
-        )
+        new Error("The live connection encountered an error.")
       );
 
-      // The close event handles reconnection.
-      // Do not create another socket here.
+      // Reconnection is handled by the close event.
     };
 
-
-    // Handle disconnects and session rejection.
-
     socket.onclose = (event) => {
-      if (
-        !this.isCurrentSocket(
-          socket,
-          generation
-        )
-      ) {
-        return;
-      }
+      if (!this.isCurrentSocket(socket, generation)) return;
 
       this.clearHeartbeatTimer();
       this.clearConnectionTimer();
-
       this.detachSocketHandlers(socket);
 
       this.socket = null;
 
       const unauthorized =
-        event.code ===
-        WEBSOCKET_CONFIG.unauthorizedCloseCode;
+        event.code === WEBSOCKET_CONFIG.unauthorizedCloseCode;
 
       if (unauthorized) {
         this.active = false;
-
         this.clearReconnectTimer();
 
         this.updateConnection({
           state: "unauthorized",
-
           connected: false,
-
-          lastDisconnectedAt:
-            new Date().toISOString(),
-
+          lastDisconnectedAt: new Date().toISOString(),
           closeCode: event.code,
-
           error: "The live session was rejected.",
         });
 
         this.handlers.onClose?.(event);
-
         this.handlers.onUnauthorized?.();
 
         return;
@@ -443,36 +309,22 @@ export class WebSocketService {
 
       this.updateConnection({
         state: "disconnected",
-
         connected: false,
-
-        lastDisconnectedAt:
-          new Date().toISOString(),
-
+        lastDisconnectedAt: new Date().toISOString(),
         closeCode: event.code,
       });
 
       this.handlers.onClose?.(event);
-
       this.scheduleReconnect();
     };
   }
 
-
-  // Dispatch only messages supported by the
-  // existing Python backend.
-
-  private dispatchMessage(
-    message: WebSocketMessage
-  ): void {
+  private dispatchMessage(message: WebSocketMessage): void {
     const generation = this.generation;
 
     this.handlers.onMessage?.(message);
 
-    if (
-      !this.active ||
-      generation !== this.generation
-    ) {
+    if (!this.active || generation !== this.generation) {
       return;
     }
 
@@ -487,10 +339,7 @@ export class WebSocketService {
     }
   }
 
-
-  // Prevent stale socket callbacks after logout,
-  // reconnect or React StrictMode cleanup.
-
+  // Ignore callbacks from connections that have already closed.
   private isCurrentSocket(
     socket: WebSocket,
     generation: number
@@ -502,60 +351,34 @@ export class WebSocketService {
     );
   }
 
-
-  // Existing backend accepts a plain text "ping".
-  // It does not provide a corresponding pong message.
-
   private startHeartbeat(
     socket: WebSocket,
     generation: number
   ): void {
     this.clearHeartbeatTimer();
 
-    this.heartbeatTimer =
-      window.setInterval(() => {
-        if (
-          !this.isCurrentSocket(
-            socket,
-            generation
-          )
-        ) {
-          return;
-        }
+    this.heartbeatTimer = window.setInterval(() => {
+      if (
+        !this.isCurrentSocket(socket, generation) ||
+        socket.readyState !== WebSocket.OPEN
+      ) {
+        return;
+      }
 
-        if (
-          socket.readyState !== WebSocket.OPEN
-        ) {
-          return;
-        }
+      try {
+        socket.send(WEBSOCKET_CONFIG.heartbeatMessage);
+      } catch {
+        this.reportError(
+          new Error("Unable to send the live heartbeat.")
+        );
 
-        try {
-          socket.send(
-            WEBSOCKET_CONFIG.heartbeatMessage
-          );
-        } catch {
-          this.reportError(
-            new Error(
-              "Unable to send the live heartbeat."
-            )
-          );
-
-          if (
-            this.isCurrentSocket(
-              socket,
-              generation
-            )
-          ) {
-            this.releaseSocket();
-            this.scheduleReconnect();
-          }
+        if (this.isCurrentSocket(socket, generation)) {
+          this.releaseSocket();
+          this.scheduleReconnect();
         }
-      }, this.heartbeatInterval);
+      }
+    }, this.heartbeatInterval);
   }
-
-
-  // Prevent a stalled connection attempt from
-  // remaining in CONNECTING indefinitely.
 
   private startConnectionTimeout(
     socket: WebSocket,
@@ -563,41 +386,25 @@ export class WebSocketService {
   ): void {
     this.clearConnectionTimer();
 
-    this.connectionTimer =
-      window.setTimeout(() => {
-        this.connectionTimer = null;
+    this.connectionTimer = window.setTimeout(() => {
+      this.connectionTimer = null;
 
-        if (
-          !this.isCurrentSocket(
-            socket,
-            generation
-          )
-        ) {
-          return;
-        }
+      if (
+        !this.isCurrentSocket(socket, generation) ||
+        socket.readyState !== WebSocket.CONNECTING
+      ) {
+        return;
+      }
 
-        if (
-          socket.readyState !==
-          WebSocket.CONNECTING
-        ) {
-          return;
-        }
+      this.releaseSocket();
 
-        this.releaseSocket();
+      this.reportError(
+        new Error("The live connection timed out.")
+      );
 
-        this.reportError(
-          new Error(
-            "The live connection timed out."
-          )
-        );
-
-        this.scheduleReconnect();
-      }, this.connectionTimeout);
+      this.scheduleReconnect();
+    }, this.connectionTimeout);
   }
-
-
-  // Reconnect with exponential backoff.
-  // Default sequence: 1s, 2s, 4s, 8s, 10s.
 
   private scheduleReconnect(): void {
     if (
@@ -608,9 +415,7 @@ export class WebSocketService {
       return;
     }
 
-    if (
-      this.options.autoReconnect === false
-    ) {
+    if (this.options.autoReconnect === false) {
       this.active = false;
 
       this.updateConnection({
@@ -622,80 +427,55 @@ export class WebSocketService {
     }
 
     const delay = this.reconnectDelay;
+    const generation = this.generation;
 
     this.reconnectDelay = Math.min(
       delay * 2,
       this.maxReconnectDelay
     );
 
-    const generation = this.generation;
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
 
-    this.reconnectTimer =
-      window.setTimeout(() => {
-        this.reconnectTimer = null;
+      if (
+        !this.active ||
+        generation !== this.generation
+      ) {
+        return;
+      }
 
-        if (
-          !this.active ||
-          generation !== this.generation
-        ) {
-          return;
-        }
-
-        this.openSocket();
-      }, delay);
+      this.openSocket();
+    }, delay);
 
     this.updateConnection({
       state: "reconnecting",
-
       connected: false,
-
-      reconnectAttempts:
-        this.connection.reconnectAttempts + 1,
+      reconnectAttempts: this.connection.reconnectAttempts + 1,
     });
   }
 
-
-  // Manually restart the live connection.
-
   reconnect(): void {
     this.disconnect();
-
     this.connect();
   }
-
-
-  // Stop the connection and all background timers.
-  // Safe to call more than once.
 
   disconnect(): void {
     this.active = false;
 
     this.clearReconnectTimer();
-
     this.releaseSocket();
 
-    this.reconnectDelay =
-      this.initialReconnectDelay;
+    this.reconnectDelay = this.initialReconnectDelay;
 
     this.updateConnection({
       state: "disconnected",
-
       connected: false,
-
       reconnectAttempts: 0,
-
-      lastDisconnectedAt:
-        new Date().toISOString(),
-
+      lastDisconnectedAt: new Date().toISOString(),
       closeCode: null,
-
       error: null,
     });
   }
-
-
-  // Remove all socket callbacks before closing.
-  // This prevents cleanup from scheduling a reconnect.
 
   private releaseSocket(): void {
     this.generation++;
@@ -704,12 +484,9 @@ export class WebSocketService {
     this.clearConnectionTimer();
 
     const socket = this.socket;
-
     this.socket = null;
 
-    if (!socket) {
-      return;
-    }
+    if (!socket) return;
 
     this.detachSocketHandlers(socket);
 
@@ -717,59 +494,37 @@ export class WebSocketService {
       socket.readyState === WebSocket.OPEN ||
       socket.readyState === WebSocket.CONNECTING
     ) {
-      socket.close(
-        1000,
-        "Client disconnected"
-      );
+      socket.close(1000, "Client disconnected");
     }
   }
 
-
-  private detachSocketHandlers(
-    socket: WebSocket
-  ): void {
+  private detachSocketHandlers(socket: WebSocket): void {
     socket.onopen = null;
     socket.onmessage = null;
     socket.onerror = null;
     socket.onclose = null;
   }
 
-
   private clearHeartbeatTimer(): void {
     if (this.heartbeatTimer !== null) {
-      window.clearInterval(
-        this.heartbeatTimer
-      );
-
+      window.clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
   }
 
-
   private clearReconnectTimer(): void {
     if (this.reconnectTimer !== null) {
-      window.clearTimeout(
-        this.reconnectTimer
-      );
-
+      window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
   }
 
-
   private clearConnectionTimer(): void {
     if (this.connectionTimer !== null) {
-      window.clearTimeout(
-        this.connectionTimer
-      );
-
+      window.clearTimeout(this.connectionTimer);
       this.connectionTimer = null;
     }
   }
-
-
-  // Keep connection metadata separate from
-  // actual restaurant and AI/ML information.
 
   private updateConnection(
     changes: Partial<WebSocketConnectionInfo>
@@ -784,43 +539,28 @@ export class WebSocketService {
     );
   }
 
-
-  private reportError(
-    error: Error
-  ): void {
+  private reportError(error: Error): void {
     this.updateConnection({
       state: "error",
-
       connected: this.isConnected(),
-
       error: error.message,
     });
 
     this.handlers.onError?.(error);
   }
 
-
-  // Final cleanup when the provider is unmounted.
-
   destroy(): void {
     this.handlers = {};
-
     this.disconnect();
   }
 }
 
-
-// Create one service instance inside LiveProvider.
-// Individual pages must not create their own connections.
-
+// LiveProvider owns the shared connection.
 export function createWebSocketService(
   options: WebSocketOptions = {},
   handlers: WebSocketHandlers = {}
 ): WebSocketService {
-  return new WebSocketService(
-    options,
-    handlers
-  );
+  return new WebSocketService(options, handlers);
 }
 
 export default WebSocketService;

@@ -13,26 +13,17 @@ import { getToken } from "./api";
 import { useAuth } from "./auth";
 
 import { tableService } from "./services/table.service";
+import { createWebSocketService } from "./services/websocket.service";
 
-import {
-  WEBSOCKET_CONFIG,
-  createInitialLiveState,
-  parseWebSocketMessage,
-} from "./types/websocket.types";
+import { createInitialLiveState } from "./types/websocket.types";
 
 import type {
   LiveState,
   WebSocketConnectionInfo,
-  WebSocketConnectionState,
 } from "./types/websocket.types";
-
-
-// Preserve the existing useLive() interface while
-// exposing additional connection and refresh information.
 
 export interface LiveContextValue extends LiveState {
   refresh: () => Promise<void>;
-
   reconnect: () => void;
 }
 
@@ -40,73 +31,31 @@ interface LiveProviderProps {
   children: ReactNode;
 }
 
-
 const POLL_INTERVAL = 2_000;
-
 const LAYOUT_REFRESH_INTERVAL = 60_000;
-
-const CONNECTION_TIMEOUT = 10_000;
-
 const REQUEST_TIMEOUT = 10_000;
-
 
 const LiveContext = createContext<LiveContextValue>({
   ...createInitialLiveState(),
-
   refresh: async () => {},
-
   reconnect: () => {},
 });
-
 
 export function useLive(): LiveContextValue {
   return useContext(LiveContext);
 }
 
-
-// Build the original backend WebSocket URL.
-// Keep authentication tokens on the same origin.
-
-function getWebSocketUrl(
-  authEnabled: boolean
-): string {
-  const url = new URL(
-    WEBSOCKET_CONFIG.path,
-    window.location.origin
-  );
-
-  url.protocol =
-    window.location.protocol === "https:"
-      ? "wss:"
-      : "ws:";
-
-  const token = getToken();
-
-  if (authEnabled && token) {
-    url.searchParams.set("token", token);
-  }
-
-  return url.toString();
-}
-
-
-function getErrorMessage(
-  error: unknown
-): string {
+function getErrorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
     : "Unable to retrieve restaurant information.";
 }
 
-
 function now(): string {
   return new Date().toISOString();
 }
 
-
-export function LiveProvider({
-  children,
-}: LiveProviderProps) {
+export function LiveProvider({ children }: LiveProviderProps) {
   const {
     user,
     ready: authReady,
@@ -120,31 +69,24 @@ export function LiveProvider({
     createInitialLiveState
   );
 
-  const refreshRef = useRef<
-    () => Promise<void>
-  >(async () => {});
+  const refreshRef = useRef<() => Promise<void>>(
+    async () => {}
+  );
 
-  const reconnectRef = useRef<
-    () => void
-  >(() => {});
-
+  const reconnectRef = useRef<() => void>(() => {});
 
   const refresh = useCallback(async () => {
     await refreshRef.current();
   }, []);
 
-
   const reconnect = useCallback(() => {
     reconnectRef.current();
   }, []);
 
-
   useEffect(() => {
     setState(createInitialLiveState());
 
-    if (!authReady) {
-      return;
-    }
+    if (!authReady) return;
 
     if (authEnabled && !username) {
       setState((previous) => ({
@@ -155,56 +97,24 @@ export function LiveProvider({
       return;
     }
 
-    // Each effect owns its own lifecycle.
-    // Old callbacks cannot update a newly mounted provider.
-
     let disposed = false;
-
-    let socket: WebSocket | null = null;
-
-    let reconnectTimer: number | undefined;
-
-    let connectionTimer: number | undefined;
-
-    let heartbeatTimer: number | undefined;
-
-    let pollTimer: number | undefined;
-
-    let layoutTimer: number | undefined;
-
-    let reconnectAttempts = 0;
-
     let unauthorized = false;
 
     let tablesReceived = false;
-
     let alertsReceived = false;
-
     let layoutReceived = false;
 
     let socketTablesReceived = false;
-
     let socketAlertsReceived = false;
 
-
-    // Version counters prevent older HTTP responses
-    // from replacing newer WebSocket snapshots.
-
     let tableVersion = 0;
-
     let alertVersion = 0;
-
     let layoutVersion = 0;
 
-
     let refreshPromise: Promise<void> | null = null;
-
     let layoutPromise: Promise<void> | null = null;
 
-
-    const activeRequests =
-      new Set<AbortController>();
-
+    const activeRequests = new Set<AbortController>();
 
     function updateState(
       update: (previous: LiveState) => LiveState
@@ -214,7 +124,6 @@ export function LiveProvider({
       }
     }
 
-
     function updateReadiness() {
       const ready =
         tablesReceived &&
@@ -223,149 +132,32 @@ export function LiveProvider({
 
       updateState((previous) => ({
         ...previous,
-
         ready,
-
         loading: false,
-
-        error: ready
-          ? null
-          : previous.error,
+        error: ready ? null : previous.error,
       }));
     }
 
-
-    function updateConnection(
-      status: WebSocketConnectionState,
-
-      changes: Partial<
-        WebSocketConnectionInfo
-      > = {}
-    ) {
-      const connected =
-        status === "connected";
-
+    function reportError(message: string) {
       updateState((previous) => ({
         ...previous,
-
-        connected,
-
-        connection: {
-          ...previous.connection,
-
-          ...changes,
-
-          state: status,
-
-          connected,
-
-          reconnectAttempts,
-        },
-      }));
-    }
-
-
-    function reportError(
-      message: string
-    ) {
-      updateState((previous) => ({
-        ...previous,
-
         error: message,
-
         loading: false,
       }));
     }
 
-
-    function isCurrentSocket(
-      candidate: WebSocket
-    ): boolean {
-      return (
-        !disposed &&
-        socket === candidate
-      );
-    }
-
-
-    function isSocketOpen(): boolean {
-      return (
-        socket?.readyState ===
-        WebSocket.OPEN
-      );
-    }
-
-
-    function clearReconnectTimer() {
-      if (reconnectTimer !== undefined) {
-        window.clearTimeout(
-          reconnectTimer
-        );
-
-        reconnectTimer = undefined;
-      }
-    }
-
-
-    function clearConnectionTimer() {
-      if (connectionTimer !== undefined) {
-        window.clearTimeout(
-          connectionTimer
-        );
-
-        connectionTimer = undefined;
-      }
-    }
-
-
-    function clearHeartbeat() {
-      if (heartbeatTimer !== undefined) {
-        window.clearInterval(
-          heartbeatTimer
-        );
-
-        heartbeatTimer = undefined;
-      }
-    }
-
-
-    function closeSocket() {
-      clearConnectionTimer();
-
-      clearHeartbeat();
-
-      const current = socket;
-
-      socket = null;
-
-      if (!current) {
-        return;
+    function abortRequests() {
+      for (const controller of activeRequests) {
+        controller.abort();
       }
 
-      // Detach callbacks before closing.
-      // Cleanup must never schedule a reconnection.
-
-      current.onopen = null;
-      current.onmessage = null;
-      current.onerror = null;
-      current.onclose = null;
-
-      if (
-        current.readyState === WebSocket.OPEN ||
-        current.readyState === WebSocket.CONNECTING
-      ) {
-        current.close();
-      }
+      activeRequests.clear();
     }
-
 
     async function runRequest<T>(
-      request: (
-        signal: AbortSignal
-      ) => Promise<T>
+      request: (signal: AbortSignal) => Promise<T>
     ): Promise<T> {
-      const controller =
-        new AbortController();
+      const controller = new AbortController();
 
       activeRequests.add(controller);
 
@@ -375,21 +167,12 @@ export function LiveProvider({
       );
 
       try {
-        return await request(
-          controller.signal
-        );
+        return await request(controller.signal);
       } finally {
         window.clearTimeout(timeout);
-
-        activeRequests.delete(
-          controller
-        );
+        activeRequests.delete(controller);
       }
     }
-
-
-    // Load the original backend layout.
-    // No frontend-generated table coordinates are used.
 
     function refreshLayout(): Promise<void> {
       if (disposed || unauthorized) {
@@ -410,6 +193,7 @@ export function LiveProvider({
 
           if (
             disposed ||
+            unauthorized ||
             version !== layoutVersion
           ) {
             return;
@@ -424,10 +208,8 @@ export function LiveProvider({
 
           updateReadiness();
         } catch (error) {
-          if (!disposed) {
-            reportError(
-              getErrorMessage(error)
-            );
+          if (!disposed && !unauthorized) {
+            reportError(getErrorMessage(error));
           }
         } finally {
           layoutPromise = null;
@@ -437,13 +219,8 @@ export function LiveProvider({
       return layoutPromise;
     }
 
-
-    // REST fallback for table and queue snapshots.
-
     async function refreshTables() {
-      if (disposed || unauthorized) {
-        return;
-      }
+      if (disposed || unauthorized) return;
 
       const version = tableVersion;
 
@@ -454,22 +231,19 @@ export function LiveProvider({
 
         if (
           disposed ||
+          unauthorized ||
           version !== tableVersion
         ) {
           return;
         }
 
         tableVersion++;
-
         tablesReceived = true;
 
         updateState((previous) => ({
           ...previous,
-
           tables: response.tables,
-
           queueCount: response.queue_count,
-
           lastTableUpdateAt: now(),
         }));
 
@@ -477,22 +251,16 @@ export function LiveProvider({
       } catch (error) {
         if (
           !disposed &&
+          !unauthorized &&
           version === tableVersion
         ) {
-          reportError(
-            getErrorMessage(error)
-          );
+          reportError(getErrorMessage(error));
         }
       }
     }
 
-
-    // REST fallback for alerts.
-
     async function refreshAlerts() {
-      if (disposed || unauthorized) {
-        return;
-      }
+      if (disposed || unauthorized) return;
 
       const version = alertVersion;
 
@@ -503,20 +271,18 @@ export function LiveProvider({
 
         if (
           disposed ||
+          unauthorized ||
           version !== alertVersion
         ) {
           return;
         }
 
         alertVersion++;
-
         alertsReceived = true;
 
         updateState((previous) => ({
           ...previous,
-
           alerts,
-
           lastAlertUpdateAt: now(),
         }));
 
@@ -524,22 +290,23 @@ export function LiveProvider({
       } catch (error) {
         if (
           !disposed &&
+          !unauthorized &&
           version === alertVersion
         ) {
-          reportError(
-            getErrorMessage(error)
-          );
+          reportError(getErrorMessage(error));
         }
       }
     }
 
-
-    // Prevent overlapping polling requests.
-
+    // Keep one shared REST refresh active at a time.
     function refreshLiveData(
       force = false
     ): Promise<void> {
-      if (disposed || unauthorized) {
+      if (
+        disposed ||
+        unauthorized ||
+        !navigator.onLine
+      ) {
         return Promise.resolve();
       }
 
@@ -548,17 +315,14 @@ export function LiveProvider({
       }
 
       const requests: Promise<void>[] = [];
-
-      const connected = isSocketOpen();
+      const connected = socketService.isConnected();
 
       if (
         force ||
         !connected ||
         !socketTablesReceived
       ) {
-        requests.push(
-          refreshTables()
-        );
+        requests.push(refreshTables());
       }
 
       if (
@@ -566,29 +330,20 @@ export function LiveProvider({
         !connected ||
         !socketAlertsReceived
       ) {
-        requests.push(
-          refreshAlerts()
-        );
+        requests.push(refreshAlerts());
       }
 
-      if (
-        force ||
-        !layoutReceived
-      ) {
-        requests.push(
-          refreshLayout()
-        );
+      if (force || !layoutReceived) {
+        requests.push(refreshLayout());
       }
 
-      if (requests.length === 0) {
+      if (!requests.length) {
         return Promise.resolve();
       }
 
-      refreshPromise = Promise.allSettled(
-        requests
-      )
+      refreshPromise = Promise.allSettled(requests)
         .then(() => {
-          if (!disposed) {
+          if (!disposed && !unauthorized) {
             updateReadiness();
           }
         })
@@ -599,467 +354,260 @@ export function LiveProvider({
       return refreshPromise;
     }
 
-
-    // Only one reconnect timer may exist.
-
-    function scheduleReconnect() {
-      if (
-        disposed ||
-        unauthorized ||
-        reconnectTimer !== undefined
-      ) {
-        return;
-      }
-
-      const delay = Math.min(
-        WEBSOCKET_CONFIG.initialReconnectDelay *
-          2 ** Math.min(reconnectAttempts, 10),
-
-        WEBSOCKET_CONFIG.maxReconnectDelay
-      );
-
-      reconnectAttempts++;
-
-      updateConnection("reconnecting");
-
-      reconnectTimer = window.setTimeout(
-        () => {
-          reconnectTimer = undefined;
-
-          connect();
-        },
-        delay
-      );
-    }
-
-
-    // The original backend accepts plain text "ping".
-    // It does not require a JSON heartbeat payload.
-
-    function startHeartbeat(
-      current: WebSocket
+    function updateConnection(
+      connection: WebSocketConnectionInfo
     ) {
-      clearHeartbeat();
+      if (disposed) return;
 
-      heartbeatTimer = window.setInterval(
-        () => {
-          if (
-            !isCurrentSocket(current) ||
-            current.readyState !== WebSocket.OPEN
-          ) {
-            return;
-          }
+      if (!connection.connected) {
+        socketTablesReceived = false;
+        socketAlertsReceived = false;
+      }
 
-          try {
-            current.send(
-              WEBSOCKET_CONFIG.heartbeatMessage
-            );
-          } catch {
-            current.close();
-          }
-        },
-
-        WEBSOCKET_CONFIG.heartbeatInterval
-      );
+      updateState((previous) => ({
+        ...previous,
+        connected: connection.connected,
+        connection,
+      }));
     }
 
+    // The shared service handles both local and production sockets.
+    const socketService = createWebSocketService(
+      {
+        autoReconnect: true,
 
-    function connect() {
-      if (disposed || unauthorized) {
-        return;
-      }
+        getToken: () =>
+          authEnabled ? getToken() : null,
+      },
 
-      if (
-        socket?.readyState === WebSocket.OPEN ||
-        socket?.readyState === WebSocket.CONNECTING
-      ) {
-        return;
-      }
+      {
+        onConnectionChange: updateConnection,
 
-      clearReconnectTimer();
+        onOpen: () => {
+          if (disposed || unauthorized) return;
 
-      closeSocket();
+          socketTablesReceived = false;
+          socketAlertsReceived = false;
 
-      if (
-        authEnabled &&
-        !getToken()
-      ) {
-        unauthorized = true;
-
-        updateConnection("unauthorized", {
-          error: "Authentication is required.",
-        });
-
-        return;
-      }
-
-      socketTablesReceived = false;
-
-      socketAlertsReceived = false;
-
-      updateConnection(
-        reconnectAttempts > 0
-          ? "reconnecting"
-          : "connecting",
-
-        {
-          error: null,
-          closeCode: null,
-        }
-      );
-
-      let current: WebSocket;
-
-      try {
-        current = new WebSocket(
-          getWebSocketUrl(authEnabled)
-        );
-      } catch {
-        updateConnection("error", {
-          error: "Unable to open the live connection.",
-        });
-
-        scheduleReconnect();
-
-        return;
-      }
-
-      socket = current;
-
-
-      connectionTimer = window.setTimeout(
-        () => {
-          if (
-            isCurrentSocket(current) &&
-            current.readyState === WebSocket.CONNECTING
-          ) {
-            closeSocket();
-
-            updateConnection("error", {
-              error: "Live connection timed out.",
-            });
-
-            void refreshLiveData();
-
-            scheduleReconnect();
-          }
+          void refreshLiveData();
         },
 
-        CONNECTION_TIMEOUT
-      );
+        onTables: (message) => {
+          if (disposed || unauthorized) return;
 
-
-      current.onopen = () => {
-        if (!isCurrentSocket(current)) {
-          return;
-        }
-
-        clearConnectionTimer();
-
-        reconnectAttempts = 0;
-
-        updateConnection("connected", {
-          lastConnectedAt: now(),
-
-          error: null,
-
-          closeCode: null,
-        });
-
-        startHeartbeat(current);
-      };
-
-
-      current.onmessage = (event) => {
-        if (!isCurrentSocket(current)) {
-          return;
-        }
-
-        const result =
-          parseWebSocketMessage(event.data);
-
-        if (!result.ok) {
-          // Reject malformed data without clearing
-          // the last valid restaurant snapshot.
-
-          console.warn(
-            "TableSense live message rejected:",
-            result.reason
-          );
-
-          return;
-        }
-
-        const message = result.message;
-
-        const timestamp = now();
-
-
-        if (message.type === "tables") {
           tableVersion++;
-
           tablesReceived = true;
-
           socketTablesReceived = true;
 
           updateState((previous) => ({
             ...previous,
-
             tables: message.data,
-
             queueCount: message.queue_count,
-
-            lastTableUpdateAt: timestamp,
-
-            connection: {
-              ...previous.connection,
-
-              lastMessageAt: timestamp,
-            },
+            lastTableUpdateAt: now(),
           }));
-        }
 
+          updateReadiness();
+        },
 
-        if (message.type === "alerts") {
+        onAlerts: (message) => {
+          if (disposed || unauthorized) return;
+
           alertVersion++;
-
           alertsReceived = true;
-
           socketAlertsReceived = true;
 
           updateState((previous) => ({
             ...previous,
-
             alerts: message.data,
-
-            lastAlertUpdateAt: timestamp,
-
-            connection: {
-              ...previous.connection,
-
-              lastMessageAt: timestamp,
-            },
+            lastAlertUpdateAt: now(),
           }));
-        }
 
-        updateReadiness();
-      };
+          updateReadiness();
+        },
 
+        onInvalidMessage: (reason) => {
+          if (import.meta.env.DEV) {
+            console.warn(
+              "TableSense live message rejected:",
+              reason
+            );
+          }
+        },
 
-      current.onerror = () => {
-        if (!isCurrentSocket(current)) {
-          return;
-        }
+        onError: () => {
+          if (disposed || unauthorized) return;
 
-        updateConnection("error", {
-          error: "The live connection encountered an error.",
-        });
+          void refreshLiveData();
+        },
 
-        // The close handler manages reconnection.
-        current.close();
-      };
+        onClose: () => {
+          if (
+            disposed ||
+            unauthorized ||
+            socketService.getConnectionInfo().state ===
+              "unauthorized"
+          ) {
+            return;
+          }
 
+          socketTablesReceived = false;
+          socketAlertsReceived = false;
 
-      current.onclose = (event) => {
-        if (!isCurrentSocket(current)) {
-          return;
-        }
+          void refreshLiveData();
+        },
 
-        clearConnectionTimer();
+        onUnauthorized: () => {
+          if (disposed) return;
 
-        clearHeartbeat();
-
-        socket = null;
-
-        socketTablesReceived = false;
-
-        socketAlertsReceived = false;
-
-        if (
-          event.code ===
-          WEBSOCKET_CONFIG.unauthorizedCloseCode
-        ) {
           unauthorized = true;
 
-          updateConnection("unauthorized", {
-            closeCode: event.code,
+          tableVersion++;
+          alertVersion++;
+          layoutVersion++;
 
-            lastDisconnectedAt: now(),
+          abortRequests();
 
-            error: "The live session is unauthorized.",
-          });
+          reportError(
+            "Your live session is unauthorized."
+          );
+        },
+      }
+    );
 
-          return;
-        }
-
-        updateConnection("disconnected", {
-          closeCode: event.code,
-
-          lastDisconnectedAt: now(),
-        });
-
-        // Keep the last known data visible and
-        // retrieve updated snapshots through REST.
-
-        void refreshLiveData();
-
-        scheduleReconnect();
-      };
-    }
-
-
-    // Allow pages to request a manual refresh.
-
-    refreshRef.current = () => {
-      return refreshLiveData(true);
-    };
-
-
-    reconnectRef.current = () => {
-      if (disposed) {
+    function connect() {
+      if (
+        disposed ||
+        unauthorized ||
+        !navigator.onLine
+      ) {
         return;
       }
 
+      if (authEnabled && !getToken()) {
+        unauthorized = true;
+
+        abortRequests();
+
+        updateState((previous) => ({
+          ...previous,
+          connected: false,
+          loading: false,
+          error: "Authentication is required.",
+
+          connection: {
+            ...previous.connection,
+            state: "unauthorized",
+            connected: false,
+            error: "Authentication is required.",
+          },
+        }));
+
+        return;
+      }
+
+      if (!socketService.isActive()) {
+        socketService.connect();
+      }
+    }
+
+    refreshRef.current = () =>
+      refreshLiveData(true);
+
+    reconnectRef.current = () => {
+      if (disposed) return;
+
       unauthorized = false;
 
-      reconnectAttempts = 0;
+      socketTablesReceived = false;
+      socketAlertsReceived = false;
 
-      clearReconnectTimer();
-
-      closeSocket();
-
-      updateConnection("connecting");
+      socketService.disconnect();
 
       connect();
 
       void refreshLiveData(true);
     };
 
-
-    // Recover promptly when the browser reconnects.
-
     function handleOnline() {
-      if (disposed || unauthorized) {
-        return;
+      if (disposed || unauthorized) return;
+
+      if (!socketService.isConnected()) {
+        socketService.disconnect();
+        connect();
       }
-
-      clearReconnectTimer();
-
-      connect();
 
       void refreshLiveData();
     }
 
-
     function handleOffline() {
-      if (disposed) {
-        return;
-      }
+      if (disposed) return;
 
-      clearReconnectTimer();
-
-      closeSocket();
+      socketService.disconnect();
 
       socketTablesReceived = false;
-
       socketAlertsReceived = false;
 
-      updateConnection("disconnected", {
-        lastDisconnectedAt: now(),
+      tableVersion++;
+      alertVersion++;
+      layoutVersion++;
 
-        error: "The browser is offline.",
-      });
+      abortRequests();
+
+      updateState((previous) => ({
+        ...previous,
+        connected: false,
+
+        connection: {
+          ...previous.connection,
+          state: "disconnected",
+          connected: false,
+          lastDisconnectedAt: now(),
+          error: "The browser is offline.",
+        },
+      }));
     }
 
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
 
-    window.addEventListener(
-      "online",
-      handleOnline
-    );
+    if (navigator.onLine) {
+      connect();
+      void refreshLiveData(true);
+    } else {
+      handleOffline();
+    }
 
-    window.addEventListener(
-      "offline",
-      handleOffline
-    );
+    // Poll only when WebSocket snapshots are unavailable.
+    const pollTimer = window.setInterval(() => {
+      if (
+        !disposed &&
+        !unauthorized &&
+        navigator.onLine
+      ) {
+        void refreshLiveData();
+      }
+    }, POLL_INTERVAL);
 
-
-    // Initial REST snapshot and WebSocket connection.
-
-    void refreshLiveData(true);
-
-    connect();
-
-
-    // REST polling is used when live snapshots
-    // are unavailable or the socket is disconnected.
-
-    pollTimer = window.setInterval(
-      () => {
-        if (
-          !disposed &&
-          !unauthorized &&
-          navigator.onLine
-        ) {
-          void refreshLiveData();
-        }
-      },
-
-      POLL_INTERVAL
-    );
-
-
-    // Layout changes are retrieved through REST.
-    // The original backend does not broadcast layout messages.
-
-    layoutTimer = window.setInterval(
-      () => {
-        if (
-          !disposed &&
-          !unauthorized &&
-          navigator.onLine
-        ) {
-          void refreshLayout();
-        }
-      },
-
-      LAYOUT_REFRESH_INTERVAL
-    );
-
-
-    // StrictMode-safe cleanup.
+    // Layout changes are still retrieved from the backend.
+    const layoutTimer = window.setInterval(() => {
+      if (
+        !disposed &&
+        !unauthorized &&
+        navigator.onLine
+      ) {
+        void refreshLayout();
+      }
+    }, LAYOUT_REFRESH_INTERVAL);
 
     return () => {
       disposed = true;
 
       tableVersion++;
-
       alertVersion++;
-
       layoutVersion++;
 
-      clearReconnectTimer();
-
-      clearConnectionTimer();
-
-      clearHeartbeat();
-
-      if (pollTimer !== undefined) {
-        window.clearInterval(
-          pollTimer
-        );
-      }
-
-      if (layoutTimer !== undefined) {
-        window.clearInterval(
-          layoutTimer
-        );
-      }
-
-      for (const controller of activeRequests) {
-        controller.abort();
-      }
-
-      activeRequests.clear();
+      window.clearInterval(pollTimer);
+      window.clearInterval(layoutTimer);
 
       window.removeEventListener(
         "online",
@@ -1071,10 +619,10 @@ export function LiveProvider({
         handleOffline
       );
 
-      closeSocket();
+      abortRequests();
+      socketService.destroy();
 
       refreshRef.current = async () => {};
-
       reconnectRef.current = () => {};
     };
   }, [
@@ -1084,14 +632,11 @@ export function LiveProvider({
     role,
   ]);
 
-
   return (
     <LiveContext.Provider
       value={{
         ...state,
-
         refresh,
-
         reconnect,
       }}
     >

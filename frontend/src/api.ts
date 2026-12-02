@@ -10,11 +10,7 @@ class ApiError extends Error {
   readonly status: number;
   readonly details?: unknown;
 
-  constructor(
-    message: string,
-    status: number,
-    details?: unknown
-  ) {
+  constructor(message: string, status: number, details?: unknown) {
     super(message);
 
     this.name = "ApiError";
@@ -33,13 +29,15 @@ function getToken(): string {
 
 function setToken(token: string): void {
   try {
-    if (token.trim()) {
-      localStorage.setItem(TOKEN_KEY, token);
+    const value = token.trim();
+
+    if (value) {
+      localStorage.setItem(TOKEN_KEY, value);
     } else {
       localStorage.removeItem(TOKEN_KEY);
     }
   } catch {
-    // Storage may be unavailable.
+    // Storage may be unavailable in some browsers.
   }
 }
 
@@ -47,9 +45,7 @@ function clearToken(): void {
   setToken("");
 }
 
-function isRecord(
-  value: unknown
-): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -57,48 +53,40 @@ function isRecord(
   );
 }
 
-function getErrorMessage(
-  details: unknown,
-  fallback: string
-): string {
-  if (
-    typeof details === "string" &&
-    details.trim()
-  ) {
+function getErrorMessage(details: unknown, fallback: string): string {
+  if (typeof details === "string" && details.trim()) {
     return details.trim().slice(0, 500);
   }
 
-  if (Array.isArray(details)) {
-    const messages = details
-      .filter(isRecord)
-      .map((error) => {
-        if (typeof error.msg !== "string") {
-          return "";
-        }
-
-        const field = Array.isArray(error.loc)
-          ? error.loc
-              .filter(
-                (part) =>
-                  (typeof part === "string" ||
-                    typeof part === "number") &&
-                  part !== "body"
-              )
-              .join(".")
-          : "";
-
-        return field
-          ? `${field}: ${error.msg}`
-          : error.msg;
-      })
-      .filter(Boolean);
-
-    if (messages.length > 0) {
-      return messages.join("; ").slice(0, 500);
-    }
+  if (!Array.isArray(details)) {
+    return fallback;
   }
 
-  return fallback;
+  const messages = details
+    .filter(isRecord)
+    .map((error) => {
+      if (typeof error.msg !== "string") {
+        return "";
+      }
+
+      const field = Array.isArray(error.loc)
+        ? error.loc
+            .filter(
+              (part) =>
+                (typeof part === "string" ||
+                  typeof part === "number") &&
+                part !== "body"
+            )
+            .join(".")
+        : "";
+
+      return field ? `${field}: ${error.msg}` : error.msg;
+    })
+    .filter(Boolean);
+
+  return messages.length
+    ? messages.join("; ").slice(0, 500)
+    : fallback;
 }
 
 function getDefaultError(status: number): string {
@@ -124,6 +112,11 @@ function getDefaultError(status: number): string {
     case 429:
       return "Too many requests. Please try again later.";
 
+    case 502:
+    case 503:
+    case 504:
+      return "The server is temporarily unavailable. Please try again shortly.";
+
     default:
       return status >= 500
         ? "The server is temporarily unable to process your request."
@@ -135,28 +128,20 @@ function resolveApiUrl(path: string): URL {
   let url: URL;
 
   try {
-    url = new URL(
-      path,
-      window.location.origin
-    );
+    url = new URL(path, window.location.origin);
   } catch {
-    throw new ApiError(
-      "Invalid API endpoint.",
-      0
-    );
+    throw new ApiError("Invalid API endpoint.", 0);
   }
 
-  // Authentication credentials must stay within the application.
-  if (
-    url.origin !== window.location.origin ||
-    !url.pathname.startsWith("/api/") ||
-    url.username ||
-    url.password
-  ) {
-    throw new ApiError(
-      "Invalid API endpoint.",
-      0
-    );
+  // Keep authentication credentials within the application.
+  const isAllowed =
+    url.origin === window.location.origin &&
+    url.pathname.startsWith("/api/") &&
+    !url.username &&
+    !url.password;
+
+  if (!isAllowed) {
+    throw new ApiError("Invalid API endpoint.", 0);
   }
 
   url.hash = "";
@@ -169,6 +154,7 @@ async function api<T = unknown>(
   options: ApiOptions = {}
 ): Promise<T> {
   const url = resolveApiUrl(path);
+  const token = getToken();
 
   const method = (
     options.method ||
@@ -178,8 +164,6 @@ async function api<T = unknown>(
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-
-  const token = getToken();
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -197,11 +181,12 @@ async function api<T = unknown>(
 
     try {
       body = JSON.stringify(options.body);
+
+      if (body === undefined) {
+        throw new Error("Invalid JSON body");
+      }
     } catch {
-      throw new ApiError(
-        "Invalid request data.",
-        0
-      );
+      throw new ApiError("Invalid request data.", 0);
     }
 
     headers["Content-Type"] = "application/json";
@@ -215,7 +200,6 @@ async function api<T = unknown>(
       headers,
       body,
       signal: options.signal,
-
       credentials: "same-origin",
       redirect: "error",
       cache: "no-store",
@@ -224,19 +208,18 @@ async function api<T = unknown>(
   } catch (error) {
     if (
       options.signal?.aborted ||
-      (error instanceof Error &&
-        error.name === "AbortError")
+      (error instanceof Error && error.name === "AbortError")
     ) {
       throw error;
     }
 
     throw new ApiError(
-      "Unable to connect to the server. Please check your connection.",
+      "Unable to connect to the server. Please try again.",
       0
     );
   }
 
-  // An outdated request must not invalidate a newer session.
+  // An older request must not invalidate a newer login session.
   if (
     response.status === 401 &&
     url.pathname !== "/api/login" &&
@@ -244,9 +227,17 @@ async function api<T = unknown>(
     getToken() === token
   ) {
     clearToken();
+    window.dispatchEvent(new Event("ts-logout"));
+  }
 
-    window.dispatchEvent(
-      new Event("ts-logout")
+  const contentType = response.headers.get("content-type") || "";
+  const isHtml = contentType.toLowerCase().includes("text/html");
+
+  // Detect missing API routing on the deployed frontend.
+  if (isHtml && (response.ok || response.status === 404)) {
+    throw new ApiError(
+      "The API server is unavailable. Please check the server configuration.",
+      response.status
     );
   }
 
@@ -263,25 +254,14 @@ async function api<T = unknown>(
       details = undefined;
     }
 
-    const fallback = getDefaultError(
-      response.status
-    );
+    const fallback = getDefaultError(response.status);
 
-    // Avoid exposing internal server errors to users.
     if (response.status >= 500) {
-      throw new ApiError(
-        fallback,
-        response.status
-      );
+      throw new ApiError(fallback, response.status);
     }
 
-    const message = getErrorMessage(
-      details,
-      fallback
-    );
-
     throw new ApiError(
-      message,
+      getErrorMessage(details, fallback),
       response.status,
       details
     );

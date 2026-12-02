@@ -1,45 +1,245 @@
-"""All backend settings come from environment variables (see .env.example)."""
+"""Environment-based configuration for TableSense."""
+
 import os
 from pathlib import Path
 
+
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = BASE_DIR.parents[1]
+DATA_DIR = BASE_DIR.parent / "data"
 
 
 def _load_dotenv():
-    """Read <project>/.env if it exists (local runs). In Docker the variables come from env_file instead."""
-    f = BASE_DIR.parents[1] / ".env"
-    if not f.exists():
+    env_file = PROJECT_DIR / ".env"
+
+    if not env_file.is_file():
         return
-    for line in f.read_text(encoding="utf-8").splitlines():
+
+    for line in env_file.read_text(encoding="utf-8").splitlines():
         line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            v = v.split(" #")[0].strip().strip('"').strip("'")
-            if v:
-                os.environ.setdefault(k.strip(), v)
+
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+
+        if value.startswith(("'", '"')) and value.endswith(value[0]):
+            value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].strip()
+
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
+def _get_bool(name, default=False):
+    value = os.getenv(name)
+
+    if value is None:
+        return default
+
+    return value.strip().lower() in ("true", "1", "yes", "on")
+
+
+def _get_int(name, default, minimum=None, maximum=None):
+    value = os.getenv(name, str(default))
+
+    try:
+        number = int(value)
+    except ValueError:
+        raise RuntimeError(f"{name} must be an integer.") from None
+
+    if minimum is not None and number < minimum:
+        raise RuntimeError(f"{name} must be at least {minimum}.")
+
+    if maximum is not None and number > maximum:
+        raise RuntimeError(f"{name} must not exceed {maximum}.")
+
+    return number
 
 
 _load_dotenv()
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR.parent / 'data' / 'tablesense.db'}")
-AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
-JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
-INGEST_API_KEY = os.getenv("INGEST_API_KEY", "")            # empty = no key required
-VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")      # run tools/gen_vapid.py
+
+
+# Application environment
+
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+
+IS_PRODUCTION = (
+    APP_ENV == "production"
+    or _get_bool("RENDER")
+)
+
+
+# Database
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+if not DATABASE_URL:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    DATABASE_URL = f"sqlite:///{DATA_DIR / 'tablesense.db'}"
+
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace(
+        "postgres://",
+        "postgresql://",
+        1,
+    )
+
+
+# Authentication
+
+AUTH_ENABLED = _get_bool("AUTH_ENABLED", IS_PRODUCTION)
+
+JWT_SECRET = os.getenv(
+    "JWT_SECRET",
+    "change-me-in-production",
+)
+
+SEED_USERS = _get_bool("SEED_USERS", True)
+
+MANAGER_PASSWORD = os.getenv(
+    "MANAGER_PASSWORD",
+    "manager123",
+)
+
+WAITER_PASSWORD = os.getenv(
+    "WAITER_PASSWORD",
+    "waiter123",
+)
+
+INGEST_API_KEY = os.getenv("INGEST_API_KEY", "")
+
+
+# Frontend connection
+
+APP_ORIGIN = os.getenv(
+    "APP_ORIGIN",
+    "http://localhost:5173",
+).strip().rstrip("/")
+
+CORS_ORIGINS = os.getenv(
+    "CORS_ORIGINS",
+    f"{APP_ORIGIN},http://127.0.0.1:5173",
+)
+
+
+# Google authentication
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+
+GOOGLE_CLIENT_SECRET = os.getenv(
+    "GOOGLE_CLIENT_SECRET",
+    "",
+)
+
+GOOGLE_REDIRECT_URI = os.getenv(
+    "GOOGLE_REDIRECT_URI",
+    "",
+)
+
+
+# Push notifications
+
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "")
 VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "")
-VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@example.com")
-LOCAL_UTC_OFFSET_MIN = int(os.getenv("LOCAL_UTC_OFFSET_MIN", "0"))  # India = 330, used to bucket hours
-LAYOUT_FILE = Path(os.getenv("LAYOUT_FILE", str(BASE_DIR / "layout.json")))
-FORECAST_FILE = Path(os.getenv("FORECAST_FILE", str(BASE_DIR.parent / "data" / "forecast.json")))
-ALERT_CHECK_SECONDS = int(os.getenv("ALERT_CHECK_SECONDS", "5"))
-SEED_USERS = os.getenv("SEED_USERS", "true").lower() == "true"
-MANAGER_PASSWORD = os.getenv("MANAGER_PASSWORD", "manager123")
-WAITER_PASSWORD = os.getenv("WAITER_PASSWORD", "waiter123")
+
+VAPID_SUBJECT = os.getenv(
+    "VAPID_SUBJECT",
+    "mailto:admin@example.com",
+)
+
+
+# Restaurant configuration
+
+LOCAL_UTC_OFFSET_MIN = _get_int(
+    "LOCAL_UTC_OFFSET_MIN",
+    330,
+    minimum=-720,
+    maximum=840,
+)
+
+ALERT_CHECK_SECONDS = _get_int(
+    "ALERT_CHECK_SECONDS",
+    5,
+    minimum=1,
+)
+
+LAYOUT_FILE = Path(
+    os.getenv(
+        "LAYOUT_FILE",
+        str(BASE_DIR / "layout.json"),
+    )
+)
+
+FORECAST_FILE = Path(
+    os.getenv(
+        "FORECAST_FILE",
+        str(DATA_DIR / "forecast.json"),
+    )
+)
+
 
 DEFAULT_SETTINGS = {
-    "service_due_minutes": 5,     # seated this long with no 'served' tap -> red alert
-    "clearing_alert_minutes": 2,   # guests left, table still dirty this long -> alert
-    "escalate_minutes": 3,         # service alert unanswered this long -> manager escalation
+    "service_due_minutes": 5,
+    "clearing_alert_minutes": 2,
+    "escalate_minutes": 3,
     "tables_per_waiter": 4,
     "open_hour": 11,
     "close_hour": 22,
 }
+
+
+def _validate_production_settings():
+    if not IS_PRODUCTION:
+        return
+
+    errors = []
+
+    if not AUTH_ENABLED:
+        errors.append("AUTH_ENABLED must be true.")
+
+    if (
+        len(JWT_SECRET) < 32
+        or JWT_SECRET == "change-me-in-production"
+    ):
+        errors.append(
+            "JWT_SECRET must contain at least 32 characters."
+        )
+
+    if not INGEST_API_KEY.strip():
+        errors.append("INGEST_API_KEY is required.")
+
+    if SEED_USERS:
+        if (
+            MANAGER_PASSWORD == "manager123"
+            or len(MANAGER_PASSWORD) < 12
+        ):
+            errors.append(
+                "Set a strong MANAGER_PASSWORD."
+            )
+
+        if (
+            WAITER_PASSWORD == "waiter123"
+            or len(WAITER_PASSWORD) < 12
+        ):
+            errors.append(
+                "Set a strong WAITER_PASSWORD."
+            )
+
+    if not APP_ORIGIN.startswith("https://"):
+        errors.append(
+            "APP_ORIGIN must use HTTPS in production."
+        )
+
+    if errors:
+        raise RuntimeError(
+            "Invalid production configuration:\n"
+            + "\n".join(errors)
+        )
+
+
+_validate_production_settings()
