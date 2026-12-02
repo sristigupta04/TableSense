@@ -1,5 +1,7 @@
+import hmac
 import hashlib
 import re
+
 import secrets
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,9 +11,18 @@ from sqlalchemy.exc import IntegrityError
 from . import config
 from .db import get_db
 from .models import User
-from .account_models import AccountProfile, AccountActivity, AccountSession, StaffInvitation
+from .account_models import (
+    AccountProfile,
+    AccountActivity,
+    AccountSession,
+    StaffInvitation,
+    EmailVerification,
+)
 from .security import current_user, hash_password, verify_password, now_utc, record_activity
-
+from .email_service import (
+    send_verification_email,
+    EmailDeliveryError,
+)
 router = APIRouter(prefix="/api")
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
@@ -19,12 +30,24 @@ class ProfileBody(BaseModel):
     full_name: str = Field(max_length=100)
     email: str = Field(max_length=254)
     phone: str = Field(max_length=25)
-
 class RegisterBody(BaseModel):
     username: str = Field(min_length=3, max_length=64)
     password: str = Field(min_length=8, max_length=128)
     invite_code: str = Field(min_length=1, max_length=200)
+    verification_id: str = Field(default="", max_length=64)
+class SendOTPBody(BaseModel):
+    email: str = Field(max_length=254)
+    invite_code: str = Field(min_length=1, max_length=200)
 
+
+class VerifyOTPBody(BaseModel):
+    verification_id: str = Field(min_length=1, max_length=64)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ResendOTPBody(BaseModel):
+    verification_id: str = Field(min_length=1, max_length=64)
+    invite_code: str = Field(min_length=1, max_length=200)
 class PasswordBody(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
@@ -54,7 +77,76 @@ def iso(value):
 def digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
+def otp_required():
+    return config.EMAIL_ENABLED or config.IS_PRODUCTION
 
+
+def ensure_otp_available():
+    enabled()
+
+    if not config.EMAIL_ENABLED or len(config.OTP_SECRET) < 32:
+        raise HTTPException(503, "Email verification is unavailable")
+
+
+def otp_digest(verification_id, code):
+    return hmac.new(
+        config.OTP_SECRET.encode(),
+        f"{verification_id}:{code}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def generate_otp():
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def validate_invitation(db, invite_code):
+    invitation = db.scalar(
+        select(StaffInvitation)
+        .where(
+            StaffInvitation.code_hash == digest(invite_code.strip()),
+            StaffInvitation.used_at.is_(None),
+            StaffInvitation.expires_at > now_utc(),
+        )
+        .with_for_update()
+    )
+
+    if invitation is None:
+        raise HTTPException(400, "Invalid or expired invitation")
+
+    return invitation
+
+
+def check_email_rate_limit(db, email):
+    now = now_utc()
+
+    recent = db.scalars(
+        select(EmailVerification).where(
+            EmailVerification.email == email,
+            EmailVerification.created_at > now - timedelta(hours=1),
+        )
+    ).all()
+
+    if any(
+        (now - row.last_sent_at).total_seconds()
+        < config.OTP_RESEND_SECONDS
+        for row in recent
+    ):
+        raise HTTPException(429, "Please wait before requesting another code")
+
+    total_sent = sum(1 + row.resend_count for row in recent)
+
+    if total_sent >= 5:
+        raise HTTPException(429, "Too many requests. Try again later")
+
+
+def deliver_otp(email, code):
+    try:
+        send_verification_email(email, code)
+    except EmailDeliveryError:
+        raise HTTPException(
+            503, "Unable to send verification code. Try again later"
+        ) from None
 def profile_json(user, row):
     return {"username": user.username, "role": user.role,
             **{key: getattr(row, key) if row else "" for key in ("full_name", "email", "phone")}}
@@ -164,30 +256,255 @@ def invitation(request: Request, user=Depends(account), db=Depends(get_db)):
     record_activity(db, user.id, "INVITATION_CREATED", device(request))
     db.commit()
     return {"invite_code": code, "expires_at": iso(expiry)}
+@router.post("/auth/otp/send")
+def send_otp(body: SendOTPBody, db=Depends(get_db)):
+    ensure_otp_available()
 
+    email = body.email.strip().lower()
 
-@router.post("/register", status_code=201)
-def register(body: RegisterBody, request: Request, db=Depends(get_db)):
-    enabled()
-    email = body.username.strip().lower()
     if not EMAIL.fullmatch(email):
-        raise HTTPException(422, "Invalid email")
+        raise HTTPException(422, "Invalid email address")
+
+    validate_invitation(db, body.invite_code)
+
     if db.scalar(select(User).where(User.username == email)):
         raise HTTPException(409, "Account already exists")
+
+    check_email_rate_limit(db, email)
+
     now = now_utc()
-    result = db.execute(update(StaffInvitation).where(StaffInvitation.code_hash == digest(body.invite_code.strip()),
-                        StaffInvitation.used_at.is_(None), StaffInvitation.expires_at > now).values(used_at=now))
-    if result.rowcount != 1:
+    verification_id = secrets.token_urlsafe(32)
+    code = generate_otp()
+
+    verification = EmailVerification(
+        id=verification_id,
+        email=email,
+        purpose="registration",
+        code_hash=otp_digest(verification_id, code),
+        created_at=now,
+        last_sent_at=now,
+        expires_at=now + timedelta(
+            seconds=config.OTP_EXPIRY_SECONDS
+        ),
+        attempts=0,
+        resend_count=0,
+    )
+
+    db.add(verification)
+    db.commit()
+
+    deliver_otp(email, code)
+
+    return {
+        "ok": True,
+        "verification_id": verification_id,
+        "expires_in": config.OTP_EXPIRY_SECONDS,
+        "resend_after": config.OTP_RESEND_SECONDS,
+    }
+
+
+@router.post("/auth/otp/verify")
+def verify_otp(body: VerifyOTPBody, db=Depends(get_db)):
+    ensure_otp_available()
+
+    row = db.scalar(
+        select(EmailVerification)
+        .where(EmailVerification.id == body.verification_id)
+        .with_for_update()
+    )
+
+    now = now_utc()
+
+    if (
+        row is None
+        or row.purpose != "registration"
+        or row.used_at is not None
+        or row.verified_at is not None
+    ):
+        raise HTTPException(400, "Invalid verification request")
+
+    if row.expires_at <= now:
+        raise HTTPException(400, "Verification code has expired")
+
+    if row.attempts >= config.OTP_MAX_ATTEMPTS:
+        raise HTTPException(429, "Too many incorrect attempts")
+
+    expected = otp_digest(row.id, body.code)
+
+    if not hmac.compare_digest(row.code_hash, expected):
+        row.attempts += 1
+        db.commit()
+
+        raise HTTPException(400, "Incorrect verification code")
+
+    # Rotate the challenge ID into a single-use registration proof.
+    proof = secrets.token_urlsafe(32)
+
+    row.id = proof
+    row.verified_at = now
+    row.code_hash = ""
+    row.expires_at = now + timedelta(minutes=10)
+
+    db.commit()
+
+    return {
+        "ok": True,
+        "verified": True,
+        "verification_id": proof,
+    }
+
+
+@router.post("/auth/otp/resend")
+def resend_otp(body: ResendOTPBody, db=Depends(get_db)):
+    ensure_otp_available()
+
+    validate_invitation(db, body.invite_code)
+
+    row = db.scalar(
+        select(EmailVerification)
+        .where(EmailVerification.id == body.verification_id)
+        .with_for_update()
+    )
+
+    if (
+        row is None
+        or row.purpose != "registration"
+        or row.used_at is not None
+        or row.verified_at is not None
+    ):
+        raise HTTPException(400, "Invalid verification request")
+
+    if row.resend_count >= config.OTP_MAX_RESENDS:
+        raise HTTPException(429, "Resend limit reached")
+
+    if row.attempts >= config.OTP_MAX_ATTEMPTS:
+        raise HTTPException(429, "Verification attempt limit reached")
+
+    now = now_utc()
+
+    if row.created_at + timedelta(minutes=30) <= now:
+        raise HTTPException(400, "Start a new verification request")
+
+    check_email_rate_limit(db, row.email)
+
+    code = generate_otp()
+    email = row.email
+    verification_id = row.id
+
+    row.code_hash = otp_digest(verification_id, code)
+    row.last_sent_at = now
+    row.expires_at = now + timedelta(
+        seconds=config.OTP_EXPIRY_SECONDS
+    )
+    row.resend_count += 1
+
+    db.commit()
+
+    deliver_otp(email, code)
+
+    return {
+        "ok": True,
+        "verification_id": verification_id,
+        "expires_in": config.OTP_EXPIRY_SECONDS,
+        "resend_after": config.OTP_RESEND_SECONDS,
+    }
+@router.post("/register", status_code=201)
+def register(
+    body: RegisterBody,
+    request: Request,
+    db=Depends(get_db),
+):
+    enabled()
+
+    email = body.username.strip().lower()
+
+    if not EMAIL.fullmatch(email):
+        raise HTTPException(422, "Invalid email")
+
+    if db.scalar(select(User).where(User.username == email)):
+        raise HTTPException(409, "Account already exists")
+
+    now = now_utc()
+
+    if otp_required():
+        ensure_otp_available()
+
+        if not body.verification_id:
+            raise HTTPException(400, "Verify your email first")
+
+        verification = db.execute(
+            update(EmailVerification)
+            .where(
+                EmailVerification.id == body.verification_id,
+                EmailVerification.email == email,
+                EmailVerification.purpose == "registration",
+                EmailVerification.verified_at.is_not(None),
+                EmailVerification.used_at.is_(None),
+                EmailVerification.expires_at > now,
+            )
+            .values(used_at=now)
+        )
+
+        if verification.rowcount != 1:
+            db.rollback()
+
+            raise HTTPException(
+                400, "Invalid or expired email verification"
+            )
+
+    invitation = db.execute(
+        update(StaffInvitation)
+        .where(
+            StaffInvitation.code_hash == digest(
+                body.invite_code.strip()
+            ),
+            StaffInvitation.used_at.is_(None),
+            StaffInvitation.expires_at > now,
+        )
+        .values(used_at=now)
+    )
+
+    if invitation.rowcount != 1:
         db.rollback()
-        raise HTTPException(400, "Invalid, expired or used invitation")
+
+        raise HTTPException(
+            400, "Invalid, expired or used invitation"
+        )
+
     try:
-        user = User(username=email, password_hash=hash_password(body.password), role="waiter")
+        user = User(
+            username=email,
+            password_hash=hash_password(body.password),
+            role="waiter",
+        )
+
         db.add(user)
         db.flush()
-        db.add(AccountProfile(user_id=user.id, email=email, full_name="", phone=""))
-        record_activity(db, user.id, "ACCOUNT_CREATED", device(request))
+
+        db.add(
+            AccountProfile(
+                user_id=user.id,
+                email=email,
+                full_name="",
+                phone="",
+            )
+        )
+
+        record_activity(
+            db,
+            user.id,
+            "ACCOUNT_CREATED",
+            device(request),
+        )
+
         db.commit()
+
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Account already exists")
-    return {"ok": True, "username": email, "role": "waiter"}
+
+    return {
+        "ok": True,
+        "username": email,
+        "role": "waiter",
+    }

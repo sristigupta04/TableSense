@@ -140,7 +140,47 @@ GOOGLE_REDIRECT_URI = os.getenv(
     "GOOGLE_REDIRECT_URI",
     "",
 )
+# Email delivery
 
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = _get_int("SMTP_PORT", 587, minimum=1, maximum=65535)
+
+SMTP_USERNAME = os.getenv("SMTP_USERNAME", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+
+SMTP_FROM_EMAIL = os.getenv(
+    "SMTP_FROM_EMAIL",
+    SMTP_USERNAME,
+)
+
+SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "TableSense")
+
+SMTP_USE_TLS = _get_bool("SMTP_USE_TLS", True)
+
+EMAIL_ENABLED = _get_bool("EMAIL_ENABLED", False)
+
+
+# Email verification
+
+OTP_SECRET = os.getenv("OTP_SECRET", "")
+
+OTP_LENGTH = 6
+
+OTP_EXPIRY_SECONDS = _get_int(
+    "OTP_EXPIRY_SECONDS", 300, minimum=60
+)
+
+OTP_RESEND_SECONDS = _get_int(
+    "OTP_RESEND_SECONDS", 60, minimum=30
+)
+
+OTP_MAX_ATTEMPTS = _get_int(
+    "OTP_MAX_ATTEMPTS", 5, minimum=1
+)
+
+OTP_MAX_RESENDS = _get_int(
+    "OTP_MAX_RESENDS", 3, minimum=0
+)
 
 # Push notifications
 

@@ -80,7 +80,10 @@ def decode_token(token: str) -> dict | None:
     try:
         data = jwt.decode(token, config.JWT_SECRET, algorithms=["HS256"],
                           options={"require": ["sub", "role", "jti", "pv", "exp"]})
-        if not isinstance(data["pv"], str):
+        if not all(
+            isinstance(data[key],str)
+            for key in ("sub", "role", "jti", "pv")
+        ):
             return None
     except jwt.InvalidTokenError:
         return None
@@ -140,8 +143,13 @@ def require_role(*roles: str):
 def check_ingest_key(
     x_api_key: str | None = Header(None)
 ):
-    if config.INGEST_API_KEY and x_api_key != config.INGEST_API_KEY:
+
+    expected_key = config.INGEST_API_KEY
+    if not expected_key:
+      return  # No key required if not set in config.
+    if not x_api_key or not hmac.compare_digest(x_api_key.encode(), expected_key.encode()):
         raise HTTPException(
             status_code=401,
             detail="Bad API key"
         )
+    

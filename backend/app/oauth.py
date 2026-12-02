@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 
@@ -47,6 +48,7 @@ from .security import (
 
 
 router = APIRouter(prefix="/api/oauth")
+logger = logging.getLogger("uvicorn.error")
 
 
 # Google OAuth configuration
@@ -471,6 +473,15 @@ def google_callback(
             pkce,
         )
 
+    except httpx.HTTPStatusError as exc:
+        logger.error(
+            "Google token exchange failed. HTTP status: %s",
+            exc.response.status_code,
+        )
+        return callback_redirect(
+            error="Google authentication failed"
+        )
+
     except (
         httpx.HTTPError,
         jwt.PyJWTError,
@@ -478,7 +489,11 @@ def google_callback(
         TypeError,
         KeyError,
         OSError,
-    ):
+    ) as exc:
+        logger.error(
+            "Google authentication failed: %s",
+            type(exc).__name__,
+        )
         return callback_redirect(
             error="Google authentication failed"
         )

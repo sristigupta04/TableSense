@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type FormEvent,
@@ -14,6 +15,19 @@ import AuthLayout from "../../layouts/AuthLayout";
 
 interface RegisterResponse {
   ok: boolean;
+}
+
+interface OTPResponse {
+  ok: boolean;
+  verification_id: string;
+  expires_in: number;
+  resend_after: number;
+}
+
+interface VerifyResponse {
+  ok: boolean;
+  verified: boolean;
+  verification_id: string;
 }
 
 const inputClass = [
@@ -66,7 +80,69 @@ export function Register() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [verificationId, setVerificationId] = useState("");
+  const [proof, setProof] = useState("");
+  const [otp, setOtp] = useState("");
+  const [resendAt, setResendAt] = useState(0);
+  const [expiresAt, setExpiresAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+
   const submitting = useRef(false);
+  const otpInput = useRef<HTMLInputElement>(null);
+  const verifying = Boolean(verificationId);
+  const resendRemaining = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const expiryRemaining = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+
+  useEffect(() => {
+    if (!verifying || proof) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [verifying, proof]);
+
+  useEffect(() => {
+    if (verifying && !proof && !loading) otpInput.current?.focus();
+  }, [verifying, proof, loading]);
+
+  function acceptChallenge(response: OTPResponse) {
+    if (!response.ok || !response.verification_id ||
+        !Number.isFinite(response.expires_in) ||
+        !Number.isFinite(response.resend_after)) {
+      throw new Error("Invalid verification response.");
+    }
+    const time = Date.now();
+    setVerificationId(response.verification_id);
+    setNow(time);
+    setExpiresAt(time + response.expires_in * 1000);
+    setResendAt(time + response.resend_after * 1000);
+    setOtp("");
+  }
+
+  function resetVerification() {
+    if (submitting.current) return;
+    setVerificationId("");
+    setProof("");
+    setOtp("");
+    setError("");
+  }
+
+  async function resendCode() {
+    if (submitting.current || !verificationId || proof || resendRemaining > 0) return;
+    submitting.current = true;
+    setLoading(true);
+    setError("");
+    try {
+      const response = await api<OTPResponse>("/api/auth/otp/resend", {
+        method: "POST",
+        body: { verification_id: verificationId, invite_code: inviteCode.trim() },
+      });
+      acceptChallenge(response);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to resend the code.");
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  }
 
   const passwordsDoNotMatch =
     confirmPassword.length > 0 &&
@@ -79,7 +155,7 @@ export function Register() {
 
     if (submitting.current) return;
 
-    const cleanEmail = email.trim();
+    const cleanEmail = email.trim().toLowerCase();
     const cleanInviteCode = inviteCode.trim();
 
     setError("");
@@ -127,18 +203,51 @@ export function Register() {
     setShowConfirmPassword(false);
 
     try {
-      // The existing registration API uses email as the username.
-      const response = await api<RegisterResponse>(
-        "/api/register",
-        {
+      if (!verificationId) {
+        const challenge = await api<OTPResponse>("/api/auth/otp/send", {
           method: "POST",
           body: {
-            username: cleanEmail,
-            password,
+            email: cleanEmail,
             invite_code: cleanInviteCode,
           },
+        });
+        acceptChallenge(challenge);
+        return;
+      }
+
+      let registrationProof = proof;
+
+      if (!registrationProof) {
+        if (expiryRemaining === 0) {
+          throw new Error("Your code has expired. Request a new code.");
         }
-      );
+        if (!/^[0-9]{6}$/.test(otp)) {
+          throw new Error("Enter the six-digit verification code.");
+        }
+
+        const verified = await api<VerifyResponse>("/api/auth/otp/verify", {
+          method: "POST",
+          body: { verification_id: verificationId, code: otp },
+        });
+
+        if (!verified.ok || !verified.verified || !verified.verification_id) {
+          throw new Error("Email verification was not confirmed.");
+        }
+
+        registrationProof = verified.verification_id;
+        setProof(registrationProof);
+        setOtp("");
+      }
+
+      const response = await api<RegisterResponse>("/api/register", {
+        method: "POST",
+        body: {
+          username: cleanEmail,
+          password,
+          invite_code: cleanInviteCode,
+          verification_id: registrationProof,
+        },
+      });
 
       if (response?.ok !== true) {
         throw new Error(
@@ -187,6 +296,7 @@ export function Register() {
           aria-busy={loading}
           className="!m-0 flex w-full min-w-0 flex-col gap-3.5"
         >
+          <div className={verifying ? "hidden" : "flex min-w-0 flex-col gap-3.5"}>
           <div className="flex min-w-0 flex-col gap-1.5">
             <label
               htmlFor="email"
@@ -204,7 +314,7 @@ export function Register() {
               spellCheck={false}
               placeholder="Enter your email address"
               value={email}
-              disabled={loading}
+              disabled={loading || verifying}
               required
               onChange={(event) => {
                 setEmail(event.target.value);
@@ -234,7 +344,7 @@ export function Register() {
                 autoComplete="new-password"
                 placeholder="Create a password"
                 value={password}
-                disabled={loading}
+                disabled={loading || verifying}
                 minLength={8}
                 required
                 aria-describedby="password-hint"
@@ -247,7 +357,7 @@ export function Register() {
 
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || verifying}
                 aria-label={
                   showPassword
                     ? "Hide password"
@@ -297,7 +407,7 @@ export function Register() {
                 autoComplete="new-password"
                 placeholder="Confirm your password"
                 value={confirmPassword}
-                disabled={loading}
+                disabled={loading || verifying}
                 required
                 aria-invalid={
                   passwordsDoNotMatch || undefined
@@ -323,7 +433,7 @@ export function Register() {
 
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || verifying}
                 aria-label={
                   showConfirmPassword
                     ? "Hide confirmation password"
@@ -374,7 +484,7 @@ export function Register() {
               spellCheck={false}
               placeholder="Enter your invitation code"
               value={inviteCode}
-              disabled={loading}
+              disabled={loading || verifying}
               required
               aria-describedby="invitation-hint"
               onChange={(event) => {
@@ -392,6 +502,70 @@ export function Register() {
             </p>
           </div>
 
+          </div>
+
+          {verifying && (
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm">
+                <p className="!m-0 font-semibold text-neutral-900">
+                  {proof ? "Email verified" : "Verify your email"}
+                </p>
+                <p className="!mb-0 !mt-1 break-all text-neutral-600">
+                  {proof ? "Continue to create your account." : `Enter the code sent to ${email.trim()}.`}
+                </p>
+              </div>
+
+              {!proof && (
+                <>
+                  <label htmlFor="otp" className={labelClass}>
+                    Verification code
+                  </label>
+                  <input
+                    ref={otpInput}
+                    id="otp"
+                    name="otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    placeholder="000000"
+                    value={otp}
+                    disabled={loading}
+                    required
+                    onChange={(event) => {
+                      setOtp(event.target.value.replace(/[^0-9]/g, "").slice(0, 6));
+                      setError("");
+                    }}
+                    className={`${inputClass} !text-center !text-xl tracking-[0.4em] font-semibold`}
+                  />
+                  <p className="!m-0 text-center text-xs text-neutral-500">
+                    {expiryRemaining > 0
+                      ? `Code expires in ${Math.floor(expiryRemaining / 60)}:${String(expiryRemaining % 60).padStart(2, "0")}`
+                      : "Code expired. Request a new code."}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={loading || resendRemaining > 0}
+                    onClick={() => void resendCode()}
+                    className="!m-0 !border-0 !bg-transparent !p-2 text-sm font-semibold !text-orange-600 !shadow-none disabled:opacity-50"
+                  >
+                    {resendRemaining > 0 ? `Resend code in ${resendRemaining}s` : "Resend code"}
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={resetVerification}
+                className="!m-0 !border-0 !bg-transparent !p-2 text-sm !text-neutral-600 !shadow-none hover:underline"
+              >
+                Back to registration
+              </button>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -404,7 +578,7 @@ export function Register() {
           <button
             type="submit"
             disabled={
-              loading || passwordsDoNotMatch
+              loading || passwordsDoNotMatch || (verifying && !proof && (otp.length !== 6 || expiryRemaining === 0))
             }
             className="
               !m-0 inline-flex !min-h-[44px]
@@ -431,8 +605,12 @@ export function Register() {
             )}
 
             {loading
-              ? "Creating account..."
-              : "Continue with email"}
+              ? "Please wait..."
+              : proof
+                ? "Create account"
+                : verifying
+                  ? "Verify OTP and create account"
+                  : "Continue with email"}
           </button>
         </form>
 

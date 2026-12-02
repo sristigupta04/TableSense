@@ -33,3 +33,42 @@ class StaffInvitation(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+class EmailVerification(Base):
+    __tablename__ = "email_verifications"
+
+    id: Mapped[str] = mapped_column(
+        String(64), primary_key=True
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(254), index=True
+    )
+
+    purpose: Mapped[str] = mapped_column(
+        String(30), default="registration"
+    )
+
+    code_hash: Mapped[str] = mapped_column(String(64))
+
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+    last_sent_at: Mapped[datetime] = mapped_column(DateTime)
+
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0
+    )
+
+    resend_count: Mapped[int] = mapped_column(
+        Integer, default=0
+    )
+
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
+
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )

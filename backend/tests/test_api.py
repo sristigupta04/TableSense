@@ -7,7 +7,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["FORECAST_FILE"] = f"{_tmp}/none.json"
 os.environ["AUTH_ENABLED"] = "false"
 os.environ["ALERT_CHECK_SECONDS"] = "3600"
-
+os.environ["INGEST_API_KEY"] = "tablesense-test-key"
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,13 +21,20 @@ from app.schemas import EventIn
 
 
 @pytest.fixture()
-def client():
-    # Each API test starts with an empty database. Without this, old visits
-    # and table states leak between tests and can make analytics time ranges
-    # invalid or order-dependent.
+def client(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(
+        config, "INGEST_API_KEY", "tablesense-test-key"
+    )
+
     Base.metadata.drop_all(db_engine)
     alerts.reset()
-    with TestClient(app) as c:
+
+    with TestClient(
+        app,
+        headers={"X-API-Key": "tablesense-test-key"},
+    ) as c:
         yield c
 
 
