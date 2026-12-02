@@ -1,7 +1,7 @@
-﻿import type {
-  HTMLAttributes,
-  ReactNode,
-} from "react";
+﻿import type { HTMLAttributes, ReactNode } from "react";
+
+import { STATE_COLOR, STATE_LABEL } from "../../types";
+import type { TableState } from "../../types/table.types";
 
 type BadgeVariant =
   | "default"
@@ -37,45 +37,61 @@ const variantStyles: Record<BadgeVariant, string> = {
 };
 
 const sizeStyles: Record<BadgeSize, string> = {
-  sm: "gap-1 px-2 py-1 text-[10px]",
+  sm: "gap-1 px-2 py-0.5 text-[11px]",
   md: "gap-1.5 px-2.5 py-1 text-xs",
   lg: "gap-2 px-3 py-1.5 text-sm",
 };
 
-const tableStatuses: Record<
-  string,
-  { label: string; variant: BadgeVariant }
-> = {
-  FREE: {
-    label: "Available",
-    variant: "success",
-  },
-
-  OCCUPIED: {
-    label: "Occupied",
-    variant: "brand",
-  },
-
-  EATING: {
-    label: "Dining",
-    variant: "purple",
-  },
-
-  NEEDS_CLEARING: {
-    label: "Needs cleaning",
-    variant: "warning",
-  },
-
-  READY: {
-    label: "Ready",
-    variant: "info",
-  },
-
-  SERVICE_DUE: {
-    label: "Service due",
-    variant: "danger",
-  },
+const tableStatusVariants: Record<TableState, BadgeVariant> = {
+  FREE: "success",
+  OCCUPIED: "brand",
+  EATING: "purple",
+  NEEDS_CLEARING: "warning",
+  READY: "info",
+  SERVICE_DUE: "danger",
 };
+
+function normalizeStatus(status: unknown): TableState | null {
+  if (typeof status !== "string") {
+    return null;
+  }
+
+  const normalized = status
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+
+  return Object.prototype.hasOwnProperty.call(
+    tableStatusVariants,
+    normalized
+  )
+    ? (normalized as TableState)
+    : null;
+}
+
+interface BadgeDotProps {
+  pulse?: boolean;
+  color?: string;
+}
+
+function BadgeDot({
+  pulse = false,
+  color,
+}: BadgeDotProps) {
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-flex h-2 w-2 shrink-0"
+      style={{ color }}
+    >
+      {pulse && (
+        <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-40 motion-reduce:animate-none" />
+      )}
+
+      <span className="relative h-full w-full rounded-full bg-current" />
+    </span>
+  );
+}
 
 function Badge({
   variant = "default",
@@ -87,53 +103,31 @@ function Badge({
   className = "",
   ...props
 }: BadgeProps) {
+  const variantClass =
+    variantStyles[variant] ?? variantStyles.default;
+
+  const sizeClass =
+    sizeStyles[size] ?? sizeStyles.md;
+
   return (
     <span
-      className={`
-        inline-flex w-fit shrink-0 items-center
-        justify-center whitespace-nowrap
-        rounded-full font-semibold leading-normal
-        ${variantStyles[variant]}
-        ${sizeStyles[size]}
-        ${className}
-      `}
+      className={`inline-flex w-fit max-w-full min-w-0 items-center justify-center rounded-full font-medium leading-snug ${variantClass} ${sizeClass} ${className}`}
       {...props}
     >
-      {dot && (
+      {dot && <BadgeDot pulse={pulse} />}
+
+      {icon != null && (
         <span
           aria-hidden="true"
-          className="relative flex h-2 w-2 shrink-0"
-        >
-          {pulse && (
-            <span
-              className="
-                absolute inline-flex h-full w-full
-                animate-ping rounded-full
-                bg-current opacity-40
-                motion-reduce:animate-none
-              "
-            />
-          )}
-
-          <span
-            className="
-              relative inline-flex h-2 w-2
-              rounded-full bg-current
-            "
-          />
-        </span>
-      )}
-
-      {icon && (
-        <span
-          aria-hidden="true"
-          className="inline-flex shrink-0 items-center"
+          className="inline-flex shrink-0 items-center justify-center"
         >
           {icon}
         </span>
       )}
 
-      {children}
+      <span className="min-w-0 break-words">
+        {children}
+      </span>
     </span>
   );
 }
@@ -142,33 +136,46 @@ function TableStatusBadge({
   status,
   size = "md",
   dot = true,
-  pulse,
+  pulse = false,
+  icon,
   ...props
 }: TableStatusBadgeProps) {
-  const normalizedStatus = status
-    .trim()
-    .toUpperCase()
-    .replace(/[\s-]+/g, "_");
+  const normalized = normalizeStatus(status);
 
-  const tableStatus = Object.prototype.hasOwnProperty.call(
-    tableStatuses,
-    normalizedStatus
-  )
-    ? tableStatuses[normalizedStatus]
-    : {
-        label: "Unknown",
-        variant: "default" as const,
-      };
+  const label = normalized
+    ? STATE_LABEL[normalized] ?? "Unknown"
+    : "Unknown";
+
+  const color = normalized
+    ? STATE_COLOR[normalized] ?? "#A3A3A3"
+    : "#A3A3A3";
+
+  const variant = normalized
+    ? tableStatusVariants[normalized]
+    : "default";
 
   return (
     <Badge
       {...props}
-      variant={tableStatus.variant}
+      variant={variant}
       size={size}
-      dot={dot}
-      pulse={pulse ?? normalizedStatus === "SERVICE_DUE"}
+      dot={false}
+      icon={
+        dot || icon != null ? (
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            {dot && (
+              <BadgeDot
+                color={color}
+                pulse={pulse}
+              />
+            )}
+
+            {icon}
+          </span>
+        ) : undefined
+      }
     >
-      {tableStatus.label}
+      {label}
     </Badge>
   );
 }

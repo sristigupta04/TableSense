@@ -28,6 +28,8 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
       disabled = false,
       required = false,
       className = "",
+      "aria-describedby": ariaDescribedBy,
+      "aria-invalid": ariaInvalid,
       ...props
     },
     ref
@@ -38,30 +40,38 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     const errorId = `${inputId}-error`;
     const helperId = `${inputId}-helper`;
 
+    const hasError = Boolean(error);
+    const hasHelper = Boolean(helperText) && !hasError;
+
+    const hasLeftIcon = leftIcon != null;
+    const hasRightIcon = rightIcon != null;
+
     const describedBy = [
-      props["aria-describedby"],
-      error ? errorId : helperText ? helperId : "",
+      ariaDescribedBy,
+      hasError ? errorId : undefined,
+      hasHelper ? helperId : undefined,
     ]
       .filter(Boolean)
       .join(" ");
 
     const inputClasses = [
-      "block w-full min-h-[52px]",
-      "rounded-input border border-solid",
-      "bg-white px-4 py-3 text-sm text-heading",
+      "block box-border min-h-[48px] w-full min-w-0",
+      "rounded-input border border-solid bg-white",
+      "px-3.5 py-3 text-base leading-normal text-heading sm:text-sm",
       "placeholder:text-neutral-400",
-      "transition-colors duration-200",
+      "transition-colors duration-150",
       "focus:outline-none focus:ring-2",
-      "disabled:cursor-not-allowed",
-      "disabled:bg-neutral-100 disabled:opacity-60",
+      "disabled:cursor-not-allowed disabled:bg-neutral-100",
+      "disabled:opacity-60",
       "motion-reduce:transition-none",
 
-      error
+      hasError
         ? "border-danger focus:border-danger focus:ring-red-100"
-        : "border-neutral-200 hover:border-neutral-300 focus:border-brand-500 focus:ring-brand-100",
+        : "border-neutral-200 enabled:hover:border-neutral-300 focus:border-brand-500 focus:ring-brand-100",
 
-      leftIcon ? "pl-11" : "",
-      rightIcon ? "pr-11" : "",
+      hasLeftIcon ? "pl-11" : "",
+      hasRightIcon ? "pr-12" : "",
+
       className,
     ]
       .filter(Boolean)
@@ -69,21 +79,23 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
 
     return (
       <div
-        className={`flex flex-col gap-2 ${
+        className={`flex min-w-0 max-w-full flex-col gap-2 ${
           fullWidth ? "w-full" : "w-fit"
         }`}
       >
         {label && (
           <label
             htmlFor={inputId}
-            className="text-sm font-medium text-heading"
+            className={`break-words text-sm font-medium leading-snug ${
+              disabled ? "text-muted" : "text-heading"
+            }`}
           >
             {label}
 
             {required && (
               <span
-                className="ml-1 text-danger"
                 aria-hidden="true"
+                className="ml-1 text-danger"
               >
                 *
               </span>
@@ -91,11 +103,11 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           </label>
         )}
 
-        <div className="relative">
-          {leftIcon && (
+        <div className="relative w-full min-w-0">
+          {hasLeftIcon && (
             <span
-              className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted"
               aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-3.5 flex shrink-0 items-center justify-center text-muted"
             >
               {leftIcon}
             </span>
@@ -107,43 +119,49 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             required={required}
             disabled={disabled}
-            aria-invalid={
-              error ? true : props["aria-invalid"]
-            }
+            aria-invalid={hasError ? true : ariaInvalid}
             aria-describedby={describedBy || undefined}
             className={inputClasses}
           />
 
-          {rightIcon && (
-            <span className="absolute inset-y-0 right-3 flex items-center text-muted">
+          {hasRightIcon && (
+            <span
+              className={`absolute inset-y-0 right-2.5 flex shrink-0 items-center justify-center text-muted ${
+                disabled
+                  ? "pointer-events-none opacity-50"
+                  : ""
+              }`}
+            >
               {rightIcon}
             </span>
           )}
         </div>
 
-        {error ? (
+        {hasError ? (
           <p
             id={errorId}
             role="alert"
-            className="m-0 text-xs leading-relaxed text-danger"
+            className="m-0 break-words text-xs leading-relaxed text-danger"
           >
             {error}
           </p>
-        ) : (
-          helperText && (
-            <p
-              id={helperId}
-              className="m-0 text-xs leading-relaxed text-muted"
-            >
-              {helperText}
-            </p>
-          )
-        )}
+        ) : hasHelper ? (
+          <p
+            id={helperId}
+            className="m-0 break-words text-xs leading-relaxed text-muted"
+          >
+            {helperText}
+          </p>
+        ) : null}
       </div>
     );
   }
 );
 
+Input.displayName = "Input";
+
 export default Input;
+
 export { Input };
+
 export type { InputProps };

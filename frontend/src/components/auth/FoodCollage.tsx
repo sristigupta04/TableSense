@@ -13,9 +13,17 @@ export function FoodCollage({
     ? "Restaurant%20Design.jpg"
     : "download%20(3).jpg";
 
+  const heading = isRegister
+    ? "A smarter workspace for your restaurant."
+    : "Smarter restaurants. Better experiences.";
+
+  const description = isRegister
+    ? "Connect with your team and simplify restaurant operations."
+    : "Monitor tables, coordinate service and manage your restaurant with TableSense.";
+
   return (
     <div
-      className={`relative h-full w-full overflow-hidden rounded-3xl bg-neutral-900 ${className}`}
+      className={`relative isolate flex h-full min-h-[280px] w-full min-w-0 flex-col justify-end overflow-hidden rounded-2xl bg-neutral-900 sm:min-h-[340px] sm:rounded-3xl lg:min-h-[480px] ${className}`}
     >
       <img
         src={`${import.meta.env.BASE_URL}${image}`}
@@ -24,35 +32,23 @@ export function FoodCollage({
         fetchPriority="high"
       />
 
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-transparent" />
+      <div
+        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/5"
+        aria-hidden="true"
+      />
 
-      <div className="absolute inset-x-0 bottom-0 p-8 xl:p-10">
-        <div className="mb-5 h-1 w-12 rounded-full bg-orange-500" />
+      <div className="relative z-10 w-full p-5 sm:p-7 md:p-8 xl:p-10 2xl:p-12">
+        <div
+          className="mb-4 h-1 w-10 rounded-full bg-brand-500 sm:mb-5 sm:w-12"
+          aria-hidden="true"
+        />
 
-        <p className="text-xs font-semibold uppercase tracking-widest text-orange-300">
-          Restaurant Intelligence
-        </p>
-
-        <h2 className="mt-3 text-3xl font-bold leading-tight text-white xl:text-4xl">
-          {isRegister ? (
-            <>
-              Your restaurant.
-              <br />
-              Your smarter workspace.
-            </>
-          ) : (
-            <>
-              Smarter restaurants.
-              <br />
-              Better experiences.
-            </>
-          )}
+        <h2 className="max-w-xl break-words text-2xl font-bold leading-tight tracking-tight text-white sm:text-3xl xl:text-4xl 2xl:text-5xl">
+          {heading}
         </h2>
 
-        <p className="mt-4 max-w-md text-sm leading-relaxed text-white/80">
-          {isRegister
-            ? "Join your restaurant team and experience intelligent table management."
-            : "Monitor tables, manage your team and simplify restaurant operations with TableSense."}
+        <p className="mt-3 max-w-md text-xs leading-relaxed text-white/80 sm:mt-4 sm:text-sm 2xl:text-base">
+          {description}
         </p>
       </div>
     </div>

@@ -1,5 +1,4 @@
 ﻿import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import Card from "../ui/Card";
 import Badge from "../ui/Badge";
@@ -44,25 +43,20 @@ const severityStyles = {
   critical: {
     label: "Critical",
     variant: "danger",
-    background: "bg-red-50",
+    dot: "bg-red-500",
     border: "border-l-red-500",
-    icon: "bg-red-100 text-red-600",
   },
-
   warning: {
     label: "Warning",
     variant: "warning",
-    background: "bg-amber-50",
+    dot: "bg-amber-500",
     border: "border-l-amber-500",
-    icon: "bg-amber-100 text-amber-600",
   },
-
   info: {
     label: "Information",
     variant: "info",
-    background: "bg-blue-50",
+    dot: "bg-blue-500",
     border: "border-l-blue-500",
-    icon: "bg-blue-100 text-blue-600",
   },
 } as const;
 
@@ -76,10 +70,17 @@ const categoryLabels: Record<AlertCategory, string> = {
   service: "Table service",
   cleaning: "Cleaning",
   occupancy: "Occupancy",
-  ai: "AI detection",
+  ai: "Table detection",
   camera: "Camera monitoring",
   system: "System",
 };
+
+const alertFilters = [
+  { value: "all", label: "All" },
+  { value: "critical", label: "Critical" },
+  { value: "warning", label: "Warnings" },
+  { value: "info", label: "Information" },
+] as const;
 
 function getTimestamp(timestamp: string) {
   const time = new Date(timestamp).getTime();
@@ -88,27 +89,34 @@ function getTimestamp(timestamp: string) {
 }
 
 function formatAlertTime(timestamp: string, now: number) {
-  const time = new Date(timestamp).getTime();
+  const date = new Date(timestamp);
+  const time = date.getTime();
 
-  if (!Number.isFinite(time)) return "Unknown time";
+  if (!Number.isFinite(time)) {
+    return "Time unavailable";
+  }
 
   const seconds = Math.floor((now - time) / 1000);
 
   if (seconds < -60) {
-    return new Date(time).toLocaleString("en-IN");
+    return date.toLocaleString("en-IN");
   }
 
   if (seconds < 60) return "Just now";
 
   const minutes = Math.floor(seconds / 60);
 
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
 
   const hours = Math.floor(minutes / 60);
 
-  if (hours < 24) return `${hours} hr ago`;
+  if (hours < 24) {
+    return `${hours} hr ago`;
+  }
 
-  return new Date(time).toLocaleString("en-IN", {
+  return date.toLocaleString("en-IN", {
     day: "numeric",
     month: "short",
     hour: "numeric",
@@ -128,11 +136,9 @@ function AlertPanel({
 }: AlertPanelProps) {
   const [now, setNow] = useState(Date.now);
 
-  const [filter, setFilter] = useState<
-    "all" | AlertSeverity
-  >("all");
+  const [filter, setFilter] =
+    useState<"all" | AlertSeverity>("all");
 
-  // Update relative timestamps without additional API requests.
   useEffect(() => {
     const timer = window.setInterval(() => {
       setNow(Date.now());
@@ -145,241 +151,203 @@ function AlertPanel({
     (alert) => !alert.acknowledged
   );
 
-  const criticalCount = activeAlerts.filter(
-    (alert) => alert.severity === "critical"
-  ).length;
+  const counts = {
+    critical: 0,
+    warning: 0,
+    info: 0,
+  };
 
-  const warningCount = activeAlerts.filter(
-    (alert) => alert.severity === "warning"
-  ).length;
-
-  const infoCount = activeAlerts.filter(
-    (alert) => alert.severity === "info"
-  ).length;
+  activeAlerts.forEach(({ severity }) => {
+    if (severity in counts) {
+      counts[severity] += 1;
+    }
+  });
 
   const filteredAlerts = activeAlerts
     .filter(
-      (alert) =>
-        filter === "all" || alert.severity === filter
+      ({ severity }) =>
+        filter === "all" || severity === filter
     )
     .sort((first, second) => {
-      const severityDifference =
-        severityOrder[second.severity] -
-        severityOrder[first.severity];
+      const priorityDifference =
+        (severityOrder[second.severity] ?? 0) -
+        (severityOrder[first.severity] ?? 0);
 
       return (
-        severityDifference ||
+        priorityDifference ||
         getTimestamp(second.timestamp) -
           getTimestamp(first.timestamp)
       );
     });
 
-  const visibleAlerts = filteredAlerts.slice(
-    0,
-    Math.max(1, Math.floor(maxItems))
-  );
+  const limit = Number.isFinite(maxItems)
+    ? Math.max(1, Math.floor(maxItems))
+    : 5;
+
+  const visibleAlerts = filteredAlerts.slice(0, limit);
 
   return (
     <Card
       padding="lg"
-      className={`h-full min-w-0 ${className}`}
+      className={`w-full min-w-0 ${className}`}
     >
-      {/* Alert panel header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="m-0 text-lg font-semibold text-heading">
-              Restaurant Alerts
-            </h2>
+      <section
+        aria-label="Restaurant alerts"
+        aria-busy={loading}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="m-0 text-base font-semibold text-heading sm:text-lg">
+                Restaurant Alerts
+              </h2>
 
-            {!loading && activeAlerts.length > 0 && (
-              <Badge
-                variant={criticalCount > 0 ? "danger" : "brand"}
-              >
-                {activeAlerts.length}
-              </Badge>
-            )}
+              {!loading && activeAlerts.length > 0 && (
+                <Badge
+                  variant={
+                    counts.critical > 0 ? "danger" : "brand"
+                  }
+                  size="sm"
+                >
+                  {activeAlerts.length}
+                </Badge>
+              )}
+            </div>
+
+            <p className="mb-0 mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+              Updates that require your attention.
+            </p>
           </div>
+        </div>
 
-          <p className="mb-0 mt-1 text-sm text-muted">
-            Monitor restaurant activity and service issues
+        {connected === false && (
+          <p
+            role="status"
+            className="mb-0 mt-4 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-700"
+          >
+            Live updates are unavailable. Displayed alerts may
+            not be current.
           </p>
-        </div>
-
-        {connected !== undefined && (
-          <Badge
-            variant={connected ? "success" : "default"}
-            dot
-            pulse={connected}
-          >
-            {connected ? "Live" : "Disconnected"}
-          </Badge>
         )}
-      </div>
 
-      {/* Alert summary */}
-      {!loading && (
-        <div className="mt-6 grid grid-cols-3 gap-3">
-          <AlertMetric
-            label="Critical"
-            count={criticalCount}
-            color="bg-red-50 text-red-600"
-          />
+        {!loading && (
+          <div className="mt-5 grid grid-cols-1 gap-2 min-[480px]:grid-cols-3 sm:gap-3">
+            <AlertMetric
+              label="Critical"
+              count={counts.critical}
+              dot="bg-red-500"
+            />
 
-          <AlertMetric
-            label="Warnings"
-            count={warningCount}
-            color="bg-amber-50 text-amber-600"
-          />
+            <AlertMetric
+              label="Warnings"
+              count={counts.warning}
+              dot="bg-amber-500"
+            />
 
-          <AlertMetric
-            label="Information"
-            count={infoCount}
-            color="bg-blue-50 text-blue-600"
-          />
-        </div>
-      )}
-
-      {/* Severity filters */}
-      {!loading && activeAlerts.length > 0 && (
-        <div
-          role="group"
-          aria-label="Filter alerts by severity"
-          className="mt-5 flex flex-wrap items-center gap-2"
-        >
-          {(
-            [
-              { value: "all", label: "All alerts" },
-              { value: "critical", label: "Critical" },
-              { value: "warning", label: "Warning" },
-              { value: "info", label: "Info" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={filter === item.value}
-              onClick={() => setFilter(item.value)}
-              className={`
-                cursor-pointer rounded-full
-                border-0 px-3 py-1.5
-                text-xs font-semibold
-                transition-colors
-                motion-reduce:transition-none
-                ${
-                  filter === item.value
-                    ? "bg-brand-100 text-brand-700"
-                    : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
-                }
-              `}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Alert list */}
-      <div className="mt-5">
-        {loading ? (
-          <AlertSkeleton />
-        ) : visibleAlerts.length === 0 ? (
-          <EmptyState
-            variant={
-              connected === false
-                ? "offline"
-                : "notifications"
-            }
-            title={
-              connected === false
-                ? "Alert connection unavailable"
-                : filter === "all"
-                  ? "No active alerts"
-                  : "No matching alerts"
-            }
-            description={
-              connected === false
-                ? "Live alerts may be unavailable until the connection is restored."
-                : filter === "all"
-                  ? "New restaurant alerts will appear here when received."
-                  : "There are no active alerts for this severity."
-            }
-            compact
-          />
-        ) : (
-          <ul
-            aria-label="Active restaurant alerts"
-            className="m-0 list-none space-y-3 p-0"
-          >
-            {visibleAlerts.map((alert) => (
-              <AlertItem
-                key={alert.id}
-                alert={alert}
-                now={now}
-                acknowledging={
-                  acknowledgingId === alert.id
-                }
-                actionDisabled={
-                  acknowledgingId !== null ||
-                  connected === false
-                }
-                onAcknowledge={
-                  onAcknowledge
-                    ? () => onAcknowledge(alert)
-                    : undefined
-                }
-              />
-            ))}
-          </ul>
+            <AlertMetric
+              label="Information"
+              count={counts.info}
+              dot="bg-blue-500"
+            />
+          </div>
         )}
-      </div>
 
-      {/* Alert panel footer */}
-      {!loading && activeAlerts.length > 0 && (
-        <div
-          className="
-            mt-5 flex flex-wrap items-center
-            justify-between gap-3
-            border-0 border-t border-solid
-            border-neutral-200 pt-4
-          "
-        >
-          <span className="text-xs text-muted">
-            Showing {visibleAlerts.length} of{" "}
-            {filteredAlerts.length} alerts
-          </span>
-
-          {onViewAll && (
-            <button
-              type="button"
-              onClick={onViewAll}
-              className="
-                inline-flex cursor-pointer
-                items-center gap-1.5
-                border-0 bg-transparent p-0
-                text-sm font-semibold text-brand-600
-                transition-colors hover:text-brand-700
-                motion-reduce:transition-none
-              "
-            >
-              View all alerts
-
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+        {!loading && activeAlerts.length > 0 && (
+          <div
+            role="group"
+            aria-label="Filter alerts by severity"
+            className="mt-5 flex flex-wrap items-center gap-2"
+          >
+            {alertFilters.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+                className={`min-h-[36px] rounded-lg border px-3 py-2 text-xs font-medium transition-colors motion-reduce:transition-none ${
+                  filter === value
+                    ? "border-brand-200 bg-brand-50 text-brand-700"
+                    : "border-neutral-200 bg-white text-muted hover:bg-neutral-50"
+                }`}
               >
-                <path d="M5 12h14m-6-6 6 6-6 6" />
-              </svg>
-            </button>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5">
+          {loading ? (
+            <AlertSkeleton />
+          ) : visibleAlerts.length === 0 ? (
+            <EmptyState
+              variant={
+                connected === false
+                  ? "offline"
+                  : "notifications"
+              }
+              title={
+                connected === false
+                  ? "Live alerts unavailable"
+                  : filter === "all"
+                    ? "No active alerts"
+                    : "No matching alerts"
+              }
+              description={
+                connected === false
+                  ? "New alerts will appear when the connection is restored."
+                  : filter === "all"
+                    ? "You're all caught up."
+                    : "No active alerts match this filter."
+              }
+              compact
+            />
+          ) : (
+            <ul
+              aria-label="Active restaurant alerts"
+              className="m-0 list-none space-y-3 p-0"
+            >
+              {visibleAlerts.map((alert) => (
+                <AlertItem
+                  key={alert.id}
+                  alert={alert}
+                  now={now}
+                  acknowledging={acknowledgingId === alert.id}
+                  actionDisabled={
+                    acknowledgingId !== null ||
+                    connected === false
+                  }
+                  onAcknowledge={
+                    onAcknowledge
+                      ? () => onAcknowledge(alert)
+                      : undefined
+                  }
+                />
+              ))}
+            </ul>
           )}
         </div>
-      )}
+
+        {!loading && filteredAlerts.length > 0 && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-4">
+            <span className="text-xs text-muted">
+              Showing {visibleAlerts.length} of{" "}
+              {filteredAlerts.length} alerts
+            </span>
+
+            {onViewAll && (
+              <button
+                type="button"
+                onClick={onViewAll}
+                className="inline-flex min-h-[36px] items-center gap-2 border-0 bg-transparent p-0 text-sm font-medium text-brand-600 transition-colors hover:text-brand-700 motion-reduce:transition-none"
+              >
+                View all alerts
+                <ArrowIcon />
+              </button>
+            )}
+          </div>
+        )}
+      </section>
     </Card>
   );
 }
@@ -399,157 +367,87 @@ function AlertItem({
   actionDisabled,
   onAcknowledge,
 }: AlertItemProps) {
-  const styles =
+  const style =
     severityStyles[alert.severity] ?? severityStyles.info;
 
-  const validTimestamp = Number.isFinite(
-    new Date(alert.timestamp).getTime()
-  );
+  const category =
+    categoryLabels[alert.category] ?? "Restaurant";
 
-  // AI confidence is expected as a number between 0 and 1.
-  const confidence =
-    typeof alert.confidence === "number" &&
-    Number.isFinite(alert.confidence) &&
-    alert.confidence >= 0 &&
-    alert.confidence <= 1
-      ? Math.round(alert.confidence * 100)
-      : null;
+  const date = new Date(alert.timestamp);
+
+  const validTimestamp = Number.isFinite(date.getTime());
 
   return (
     <li
-      className={`
-        rounded-xl border border-l-4 border-solid
-        border-neutral-200 p-4
-        ${styles.background}
-        ${styles.border}
-      `}
+      className={`min-w-0 rounded-xl border border-l-4 border-neutral-200 bg-white p-3.5 sm:p-4 ${style.border}`}
     >
       <div className="flex items-start gap-3">
-        <div
-          aria-hidden="true"
-          className={`
-            flex h-10 w-10 shrink-0
-            items-center justify-center rounded-xl
-            ${styles.icon}
-          `}
-        >
-          <AlertIcon category={alert.category} />
+        <div className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 sm:h-10 sm:w-10">
+          <BellIcon />
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant={styles.variant}
-              size="sm"
-              dot
-            >
-              {styles.label}
+            <Badge variant={style.variant} size="sm">
+              {style.label}
             </Badge>
 
             <span className="text-xs text-muted">
-              {categoryLabels[alert.category] ?? "System"}
+              {category}
             </span>
           </div>
 
-          <h3
-            className="
-              mb-0 mt-2 break-words
-              text-sm font-semibold text-heading
-            "
-          >
+          <h3 className="mb-0 mt-2 break-words text-sm font-semibold text-heading">
             {alert.title}
           </h3>
 
           {alert.message && (
-            <p
-              className="
-                mb-0 mt-1.5 break-words
-                text-xs leading-relaxed text-muted
-              "
-            >
+            <p className="mb-0 mt-1.5 break-words text-xs leading-relaxed text-muted sm:text-sm">
               {alert.message}
             </p>
           )}
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {alert.tableId !== undefined && (
+          {alert.tableId != null && (
+            <div className="mt-2">
               <Badge variant="default" size="sm">
                 Table {alert.tableId}
               </Badge>
-            )}
-
-            {confidence !== null && (
-              <Badge variant="purple" size="sm">
-                AI confidence: {confidence}%
-              </Badge>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 
-      <div
-        className="
-          mt-4 flex flex-wrap items-center
-          justify-between gap-3
-        "
-      >
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <time
           dateTime={
             validTimestamp ? alert.timestamp : undefined
           }
           title={
             validTimestamp
-              ? new Date(alert.timestamp).toLocaleString("en-IN")
+              ? date.toLocaleString("en-IN")
               : undefined
           }
-          className="
-            inline-flex items-center gap-1.5
-            text-xs text-muted
-          "
+          className="inline-flex items-center gap-1.5 text-xs text-muted"
         >
-          <svg
-            className="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3 2" />
-          </svg>
-
+          <ClockIcon />
           {formatAlertTime(alert.timestamp, now)}
         </time>
 
         {onAcknowledge && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            loading={acknowledging}
-            loadingText="Acknowledging..."
-            disabled={actionDisabled}
-            onClick={onAcknowledge}
-            leftIcon={
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-            }
-          >
-            Acknowledge
-          </Button>
+          <div className="w-full sm:w-auto">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              fullWidth
+              loading={acknowledging}
+              loadingText="Acknowledging..."
+              disabled={actionDisabled || acknowledging}
+              onClick={onAcknowledge}
+            >
+              Acknowledge
+            </Button>
+          </div>
         )}
       </div>
     </li>
@@ -559,31 +457,27 @@ function AlertItem({
 function AlertMetric({
   label,
   count,
-  color,
+  dot,
 }: {
   label: string;
   count: number;
-  color: string;
+  dot: string;
 }) {
   return (
-    <div
-      className={`
-        min-w-0 rounded-xl p-3
-        text-center sm:p-4
-        ${color}
-      `}
-    >
-      <p
-        className="
-          m-0 text-2xl font-bold
-          tracking-tight tabular-nums
-        "
-      >
-        {count}
-      </p>
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-3 min-[480px]:flex-col min-[480px]:items-start sm:p-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 shrink-0 rounded-full ${dot}`}
+        />
 
-      <p className="mb-0 mt-1 text-[11px] font-medium">
-        {label}
+        <span className="break-words text-xs font-medium text-muted">
+          {label}
+        </span>
+      </div>
+
+      <p className="m-0 text-xl font-semibold tabular-nums text-heading sm:text-2xl">
+        {count}
       </p>
     </div>
   );
@@ -596,116 +490,54 @@ function AlertSkeleton() {
         Loading restaurant alerts...
       </span>
 
-      <div className="mb-5 grid grid-cols-3 gap-3">
-        {Array.from({ length: 3 }, (_, index) => (
+      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-3">
+        {[0, 1, 2].map((item) => (
           <div
-            key={index}
-            className="rounded-xl bg-neutral-50 p-4"
+            key={item}
+            className="rounded-xl border border-neutral-200 p-4"
           >
-            <Skeleton width="50%" height={26} />
+            <Skeleton width="60%" height={12} />
 
             <Skeleton
-              width="80%"
-              height={12}
+              width="35%"
+              height={24}
               className="mt-3"
             />
           </div>
         ))}
       </div>
 
-      {Array.from({ length: 3 }, (_, index) => (
+      {[0, 1, 2].map((item) => (
         <div
-          key={index}
-          className="
-            rounded-xl border border-solid
-            border-neutral-200 p-4
-          "
+          key={item}
+          className="rounded-xl border border-neutral-200 p-4"
         >
-          <div className="flex items-start gap-3">
-            <Skeleton
-              variant="rectangle"
-              width={40}
-              height={40}
-            />
+          <Skeleton width="30%" height={18} />
 
-            <div className="min-w-0 flex-1">
-              <Skeleton width={70} height={20} />
+          <Skeleton
+            width="70%"
+            height={16}
+            className="mt-3"
+          />
 
-              <Skeleton
-                width="65%"
-                height={16}
-                className="mt-3"
-              />
+          <Skeleton
+            width="90%"
+            height={12}
+            className="mt-2"
+          />
 
-              <Skeleton
-                width="90%"
-                height={12}
-                className="mt-2"
-              />
-            </div>
-          </div>
-
-          <div className="mt-5 flex items-center justify-between">
-            <Skeleton width={70} height={12} />
-            <Skeleton width={110} height={32} />
-          </div>
+          <Skeleton
+            width="40%"
+            height={12}
+            className="mt-4"
+          />
         </div>
       ))}
     </div>
   );
 }
 
-function AlertIcon({
-  category,
-}: {
-  category: AlertCategory;
-}) {
-  const icons: Record<AlertCategory, ReactNode> = {
-    service: (
-      <>
-        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-        <path d="M10 21h4M12 7v4M12 14h.01" />
-      </>
-    ),
-
-    cleaning: (
-      <>
-        <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z" />
-        <path d="M19 2v4M17 4h4" />
-      </>
-    ),
-
-    occupancy: (
-      <>
-        <circle cx="9" cy="7" r="3" />
-        <path d="M2 21v-2a7 7 0 0 1 14 0v2" />
-        <path d="M16 4a3 3 0 0 1 0 6M18 14a6 6 0 0 1 4 5v2" />
-      </>
-    ),
-
-    ai: (
-      <>
-        <rect x="5" y="6" width="14" height="14" rx="3" />
-        <path d="M12 2v4M2 12h3M19 12h3" />
-        <path d="M9 11h.01M15 11h.01M9 16h6" />
-      </>
-    ),
-
-    camera: (
-      <>
-        <rect x="3" y="5" width="13" height="14" rx="2" />
-        <path d="m16 10 5-3v10l-5-3" />
-      </>
-    ),
-
-    system: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v6M12 17h.01" />
-      </>
-    ),
-  };
-
+function BellIcon() {
   return (
     <svg
       className="h-5 w-5"
@@ -717,7 +549,43 @@ function AlertIcon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {icons[category] ?? icons.system}
+      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+      <path d="M10 21h4" />
+    </svg>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <svg
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+function ArrowIcon() {
+  return (
+    <svg
+      className="h-4 w-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 12h14m-6-6 6 6-6 6" />
     </svg>
   );
 }

@@ -21,17 +21,17 @@ const connectionStyles = {
     container: "bg-amber-50 text-amber-700",
   },
   connected: {
-    label: "Server connected",
+    label: "Connected",
     dot: "bg-green-500",
     container: "bg-green-50 text-green-700",
   },
   disconnected: {
-    label: "Server disconnected",
+    label: "Connection lost",
     dot: "bg-red-500",
     container: "bg-red-50 text-red-700",
   },
   offline: {
-    label: "Offline",
+    label: "You're offline",
     dot: "bg-neutral-400",
     container: "bg-neutral-100 text-neutral-600",
   },
@@ -50,19 +50,20 @@ function ConnectionStatus({
     let controller: AbortController | null = null;
 
     async function checkConnection() {
-      controller?.abort();
+      if (!active || controller) return;
 
       if (!navigator.onLine) {
-        if (active) setStatus("offline");
+        setStatus("offline");
         return;
       }
 
       const request = new AbortController();
       controller = request;
 
-      const timeout = window.setTimeout(() => {
-        request.abort();
-      }, 5000);
+      const timeout = window.setTimeout(
+        () => request.abort(),
+        5000
+      );
 
       try {
         const response = await fetch(
@@ -78,21 +79,19 @@ function ConnectionStatus({
           ? await response.json()
           : null;
 
-        if (active && controller === request) {
-          setStatus(
-            response.ok && data?.ok === true
-              ? "connected"
-              : "disconnected"
-          );
-        }
+        if (!active || controller !== request) return;
+
+        setStatus(
+          response.ok && data?.ok === true
+            ? "connected"
+            : "disconnected"
+        );
       } catch {
-        if (active && controller === request) {
-          setStatus(
-            navigator.onLine
-              ? "disconnected"
-              : "offline"
-          );
-        }
+        if (!active || controller !== request) return;
+
+        setStatus(
+          navigator.onLine ? "disconnected" : "offline"
+        );
       } finally {
         window.clearTimeout(timeout);
 
@@ -109,6 +108,7 @@ function ConnectionStatus({
 
     function handleOffline() {
       const request = controller;
+
       controller = null;
       request?.abort();
 
@@ -117,9 +117,10 @@ function ConnectionStatus({
 
     void checkConnection();
 
-    const timer = window.setInterval(() => {
-      void checkConnection();
-    }, Math.max(interval, 10000));
+    const timer = window.setInterval(
+      () => void checkConnection(),
+      Math.max(interval, 10000)
+    );
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -128,12 +129,18 @@ function ConnectionStatus({
       active = false;
 
       controller?.abort();
+      controller = null;
+
       window.clearInterval(timer);
 
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
   }, [interval]);
+
+  if (status === "connected" || status === "checking") {
+    return null;
+  }
 
   const appearance = connectionStyles[status];
 
@@ -142,36 +149,14 @@ function ConnectionStatus({
       role="status"
       aria-live="polite"
       title={appearance.label}
-      className={`
-        inline-flex w-fit items-center gap-2
-        rounded-full px-3 py-1.5
-        text-xs font-medium
-        ${appearance.container}
-        ${className}
-      `}
+      className={`inline-flex w-fit max-w-full min-w-0 items-center gap-2 rounded-full px-2.5 py-1.5 text-xs font-medium sm:px-3 ${appearance.container} ${className}`}
     >
-      <span className="relative flex h-2 w-2">
-        {status === "connected" && (
-          <span
-            aria-hidden="true"
-            className="
-              absolute inline-flex h-full w-full
-              animate-ping rounded-full bg-green-400
-              opacity-60 motion-reduce:animate-none
-            "
-          />
-        )}
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 shrink-0 rounded-full ${appearance.dot}`}
+      />
 
-        <span
-          aria-hidden="true"
-          className={`
-            relative inline-flex h-2 w-2 rounded-full
-            ${appearance.dot}
-          `}
-        />
-      </span>
-
-      <span className={showLabel ? "" : "sr-only"}>
+      <span className={showLabel ? "break-words" : "sr-only"}>
         {appearance.label}
       </span>
     </div>

@@ -47,27 +47,25 @@ export type TableActionResult =
       error: string;
     };
 
-
-// Prevent simultaneous operations on the same table.
+const REQUEST_TIMEOUT = 10000;
+const ACTION_TIMEOUT = 15000;
 
 const activeTableActions = new Set<string>();
-
 
 function getErrorMessage(
   error: unknown,
   fallback: string
 ): string {
   if (error instanceof Error) {
-    return error.message || fallback;
+    return error.message.trim() || fallback;
   }
 
   if (typeof error === "string") {
-    return error || fallback;
+    return error.trim() || fallback;
   }
 
   return fallback;
 }
-
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -76,13 +74,56 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+function isNonNegativeNumber(
+  value: unknown
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0
+  );
+}
 
-export function useTables(options: UseTablesOptions = {}) {
+function isValidQueue(
+  response: QueueInfo | null | undefined
+): response is QueueInfo {
+  if (!response) return false;
+
+  return (
+    Number.isInteger(response.queue_count) &&
+    response.queue_count >= 0 &&
+    (
+      response.next_free_table === null ||
+      typeof response.next_free_table === "string"
+    ) &&
+    (
+      response.eta_minutes === null ||
+      isNonNegativeNumber(response.eta_minutes)
+    ) &&
+    isNonNegativeNumber(response.median_dining_minutes)
+  );
+}
+
+function isValidWaiterList(
+  response: unknown
+): response is Waiter[] {
+  return (
+    Array.isArray(response) &&
+    response.every(
+      (waiter) =>
+        waiter != null &&
+        typeof waiter.username === "string" &&
+        waiter.username.trim().length > 0
+    )
+  );
+}
+
+export function useTables(
+  options: UseTablesOptions = {}
+) {
   const { loadWaiters = false } = options;
 
   const { user, authEnabled } = useAuth();
-
-  const live = useLive();
 
   const {
     tables: liveTables,
@@ -95,10 +136,9 @@ export function useTables(options: UseTablesOptions = {}) {
     loading,
     lastTableUpdateAt,
     error,
-  } = live;
-
-
-  // Request lifecycle
+    refresh: refreshLive,
+    reconnect: reconnectLive,
+  } = useLive();
 
   const mountedRef = useRef(false);
 
@@ -114,20 +154,9 @@ export function useTables(options: UseTablesOptions = {}) {
   const actionController =
     useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    mountedRef.current = true;
+  const sessionRef = useRef(0);
 
-    return () => {
-      mountedRef.current = false;
-
-      waitersController.current?.abort();
-      queueController.current?.abort();
-      actionController.current?.abort();
-    };
-  }, []);
-
-
-  // User permissions
+  const username = user?.username;
 
   const isManager = user?.role === "manager";
   const isWaiter = user?.role === "waiter";
@@ -137,9 +166,6 @@ export function useTables(options: UseTablesOptions = {}) {
 
   const canPerformActions =
     !authEnabled || isManager || isWaiter;
-
-
-  // Local state
 
   const [selectedTableId, setSelectedTableId] =
     useState<string | null>(null);
@@ -171,9 +197,55 @@ export function useTables(options: UseTablesOptions = {}) {
   const [actionError, setActionError] =
     useState<string | null>(null);
 
+  useEffect(() => {
+    mountedRef.current = true;
 
-  // Convert backend records into frontend table models.
+    return () => {
+      mountedRef.current = false;
 
+      sessionRef.current++;
+
+      waitersController.current?.abort();
+      queueController.current?.abort();
+      actionController.current?.abort();
+
+      waitersController.current = null;
+      queueController.current = null;
+      actionController.current = null;
+    };
+  }, []);
+
+  // Clear account-specific state when the active user changes.
+  useEffect(() => {
+    sessionRef.current++;
+
+    waitersController.current?.abort();
+    queueController.current?.abort();
+    actionController.current?.abort();
+
+    waitersController.current = null;
+    queueController.current = null;
+    actionController.current = null;
+
+    actionLock.current = false;
+    refreshLock.current = false;
+
+    setSelectedTableId(null);
+
+    setWaiters([]);
+    setWaitersLoading(false);
+    setWaitersError(null);
+
+    setQueue(null);
+    setQueueLoading(false);
+    setQueueError(null);
+
+    setPendingAction(null);
+    setActionError(null);
+    setRefreshing(false);
+  }, [username, user?.role, authEnabled]);
+
+  // Use the existing backend mapping as the source of truth.
   const mapping = useMemo(
     () => mapRestaurantTables(liveTables, layout),
     [liveTables, layout]
@@ -183,73 +255,77 @@ export function useTables(options: UseTablesOptions = {}) {
   const floorTables = mapping.floorTables;
 
   const restaurantLayout = useMemo(
-    () => layout ? mapRestaurantLayout(layout) : null,
+    () => (layout ? mapRestaurantLayout(layout) : null),
     [layout]
   );
 
-  const mappingComplete = useMemo(() => {
-    return (
-      layout !== null &&
-      restaurantLayout !== null &&
-      mapping.missingLayoutTableIds.length === 0 &&
-      mapping.missingLiveTableIds.length === 0 &&
-      mapping.duplicateLiveTableIds.length === 0 &&
-      mapping.duplicateLayoutTableIds.length === 0 &&
-      mapping.invalidLayoutTableIds.length === 0
-    );
-  }, [layout, restaurantLayout, mapping]);
-
-
-  // Restaurant statistics
+  const mappingComplete =
+    layout !== null &&
+    restaurantLayout !== null &&
+    mapping.missingLayoutTableIds.length === 0 &&
+    mapping.missingLiveTableIds.length === 0 &&
+    mapping.duplicateLiveTableIds.length === 0 &&
+    mapping.duplicateLayoutTableIds.length === 0 &&
+    mapping.invalidLayoutTableIds.length === 0;
 
   const summary = useMemo(
     () => summarizeRestaurantTables(tables),
     [tables]
   );
 
-  const occupiedTables = useMemo(
-    () => tables.filter(isOccupiedTable),
-    [tables]
-  );
+  const {
+    occupiedTables,
+    availableTables,
+    attentionTables,
+    cleaningTables,
+    serviceDueTables,
+    assignedTables,
+  } = useMemo(() => {
+    const occupied: RestaurantTable[] = [];
+    const available: RestaurantTable[] = [];
+    const attention: RestaurantTable[] = [];
+    const cleaning: RestaurantTable[] = [];
+    const serviceDue: RestaurantTable[] = [];
+    const assigned: RestaurantTable[] = [];
 
-  const availableTables = useMemo(
-    () => tables.filter(isAvailableTable),
-    [tables]
-  );
+    for (const table of tables) {
+      if (isOccupiedTable(table)) {
+        occupied.push(table);
+      }
 
-  const attentionTables = useMemo(
-    () => tables.filter(tableRequiresAttention),
-    [tables]
-  );
+      if (isAvailableTable(table)) {
+        available.push(table);
+      }
 
-  const cleaningTables = useMemo(
-    () =>
-      tables.filter(
-        (table) => table.state === "NEEDS_CLEARING"
-      ),
-    [tables]
-  );
+      if (tableRequiresAttention(table)) {
+        attention.push(table);
+      }
 
-  const serviceDueTables = useMemo(
-    () =>
-      tables.filter(
-        (table) =>
-          table.state === "SERVICE_DUE" ||
-          table.serviceDue === true
-      ),
-    [tables]
-  );
+      if (table.state === "NEEDS_CLEARING") {
+        cleaning.push(table);
+      }
 
-  const assignedTables = useMemo(
-    () =>
-      tables.filter(
-        (table) => Boolean(table.waiter)
-      ),
-    [tables]
-  );
+      if (
+        table.state === "SERVICE_DUE" ||
+        table.serviceDue === true
+      ) {
+        serviceDue.push(table);
+      }
 
+      if (table.waiter) {
+        assigned.push(table);
+      }
+    }
 
-  // Table lookup
+    return {
+      occupiedTables: occupied,
+      availableTables: available,
+      attentionTables: attention,
+      cleaningTables: cleaning,
+      serviceDueTables: serviceDue,
+      assignedTables: assigned,
+    };
+  }, [tables]);
 
   const tableMap = useMemo(
     () =>
@@ -270,6 +346,17 @@ export function useTables(options: UseTablesOptions = {}) {
     [liveTables]
   );
 
+  const floorTableMap = useMemo(
+    () =>
+      new Map(
+        floorTables.map((table) => [
+          table.id,
+          table,
+        ])
+      ),
+    [floorTables]
+  );
+
   const getTable = useCallback(
     (tableId: string) =>
       tableMap.get(tableId) ?? null,
@@ -282,33 +369,21 @@ export function useTables(options: UseTablesOptions = {}) {
     [rawTableMap]
   );
 
+  const selectedTable = selectedTableId
+    ? tableMap.get(selectedTableId) ?? null
+    : null;
 
-  // Selected table
+  const selectedFloorTable = selectedTableId
+    ? floorTableMap.get(selectedTableId) ?? null
+    : null;
 
-  const selectedTable = useMemo(() => {
-    if (!selectedTableId) return null;
-
-    return tableMap.get(selectedTableId) ?? null;
-  }, [selectedTableId, tableMap]);
-
-  const selectedFloorTable = useMemo(() => {
-    if (!selectedTableId) return null;
-
-    return (
-      floorTables.find(
-        (table) => table.id === selectedTableId
-      ) ?? null
-    );
-  }, [floorTables, selectedTableId]);
-
-  const selectedTableAlerts = useMemo(() => {
-    if (!selectedTableId) return [];
-
-    return getTableAlerts(
-      selectedTableId,
-      alerts
-    );
-  }, [selectedTableId, alerts]);
+  const selectedTableAlerts = useMemo(
+    () =>
+      selectedTableId
+        ? getTableAlerts(selectedTableId, alerts)
+        : [],
+    [selectedTableId, alerts]
+  );
 
   const selectTable = useCallback(
     (table: string | RestaurantTable) => {
@@ -337,34 +412,40 @@ export function useTables(options: UseTablesOptions = {}) {
       !tableMap.has(selectedTableId)
     ) {
       setSelectedTableId(null);
+      setActionError(null);
     }
   }, [ready, selectedTableId, tableMap]);
 
+  const worldDimensions = useMemo(
+    () =>
+      restaurantLayout
+        ? getWorldDimensions(restaurantLayout)
+        : null,
+    [restaurantLayout]
+  );
 
-  // Restaurant dimensions for the 3D scene.
+  const entranceWorldPosition = useMemo(
+    () =>
+      layout && worldDimensions
+        ? getEntranceWorldPosition(
+            layout,
+            worldDimensions
+          )
+        : null,
+    [layout, worldDimensions]
+  );
 
-  const worldDimensions = useMemo(() => {
-    if (!restaurantLayout) return null;
-
-    return getWorldDimensions(restaurantLayout);
-  }, [restaurantLayout]);
-
-  const entranceWorldPosition = useMemo(() => {
-    if (!layout || !worldDimensions) return null;
-
-    return getEntranceWorldPosition(
-      layout,
-      worldDimensions
-    );
-  }, [layout, worldDimensions]);
-
-
-  // Load registered waiter accounts.
-
+  // Waiter accounts are loaded only when requested.
   const refreshWaiters = useCallback(
     async (): Promise<void> => {
+      if (!mountedRef.current) return;
+
       if (!canManageTables) {
-        waitersController.current?.abort();
+        const previous = waitersController.current;
+
+        waitersController.current = null;
+
+        previous?.abort();
 
         setWaiters([]);
         setWaitersLoading(false);
@@ -373,19 +454,32 @@ export function useTables(options: UseTablesOptions = {}) {
         return;
       }
 
-      waitersController.current?.abort();
-
+      const previous = waitersController.current;
       const controller = new AbortController();
 
       waitersController.current = controller;
 
+      previous?.abort();
+
+      const session = sessionRef.current;
+
+      let timedOut = false;
+
+      function isCurrentRequest() {
+        return (
+          mountedRef.current &&
+          sessionRef.current === session &&
+          waitersController.current === controller
+        );
+      }
+
       setWaitersLoading(true);
       setWaitersError(null);
 
-      const timeout = window.setTimeout(
-        () => controller.abort(),
-        10000
-      );
+      const timeout = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT);
 
       try {
         const response = await api<Waiter[]>(
@@ -395,21 +489,29 @@ export function useTables(options: UseTablesOptions = {}) {
           }
         );
 
-        const validResponse =
-          Array.isArray(response) &&
-          response.every(
-            (waiter) =>
-              waiter &&
-              typeof waiter.username === "string" &&
-              waiter.username.trim().length > 0
-          );
+        if (
+          !isCurrentRequest() ||
+          controller.signal.aborted
+        ) {
+          if (timedOut && isCurrentRequest()) {
+            setWaitersError(
+              "Waiter request timed out."
+            );
+          }
 
-        if (!validResponse) {
-          throw new Error("Invalid waiter response.");
+          return;
         }
 
-        const uniqueWaiters =
-          new Map<string, RestaurantWaiter>();
+        if (!isValidWaiterList(response)) {
+          throw new Error(
+            "Invalid waiter response."
+          );
+        }
+
+        const uniqueWaiters = new Map<
+          string,
+          RestaurantWaiter
+        >();
 
         for (const waiter of response) {
           uniqueWaiters.set(
@@ -418,38 +520,33 @@ export function useTables(options: UseTablesOptions = {}) {
           );
         }
 
-        if (
-          mountedRef.current &&
+        setWaiters(
+          Array.from(uniqueWaiters.values())
+        );
+      } catch (requestError) {
+        if (!isCurrentRequest()) return;
+
+        if (timedOut) {
+          setWaitersError(
+            "Waiter request timed out."
+          );
+        } else if (
           !controller.signal.aborted &&
-          waitersController.current === controller
-        ) {
-          setWaiters([...uniqueWaiters.values()]);
-        }
-      } catch (error) {
-        if (
-          mountedRef.current &&
-          waitersController.current === controller
+          !isAbortError(requestError)
         ) {
           setWaitersError(
-            isAbortError(error)
-              ? "Waiter request timed out."
-              : getErrorMessage(
-                  error,
-                  "Unable to load waiters."
-                )
+            getErrorMessage(
+              requestError,
+              "Unable to load waiters."
+            )
           );
         }
       } finally {
         window.clearTimeout(timeout);
 
-        if (
-          waitersController.current === controller
-        ) {
+        if (isCurrentRequest()) {
           waitersController.current = null;
-
-          if (mountedRef.current) {
-            setWaitersLoading(false);
-          }
+          setWaitersLoading(false);
         }
       }
     },
@@ -460,37 +557,64 @@ export function useTables(options: UseTablesOptions = {}) {
     if (loadWaiters && canManageTables) {
       void refreshWaiters();
     } else {
-      waitersController.current?.abort();
+      const previous = waitersController.current;
+
       waitersController.current = null;
+
+      previous?.abort();
 
       setWaiters([]);
       setWaitersLoading(false);
       setWaitersError(null);
     }
+
+    return () => {
+      const previous = waitersController.current;
+
+      waitersController.current = null;
+
+      previous?.abort();
+    };
   }, [
     loadWaiters,
     canManageTables,
     refreshWaiters,
+    username,
+    user?.role,
+    authEnabled,
   ]);
 
-
-  // Fetch queue information and availability estimates.
-
+  // Queue estimates come directly from the existing REST endpoint.
   const refreshQueue = useCallback(
     async (): Promise<void> => {
-      queueController.current?.abort();
+      if (!mountedRef.current) return;
 
+      const previous = queueController.current;
       const controller = new AbortController();
 
       queueController.current = controller;
 
+      previous?.abort();
+
+      const session = sessionRef.current;
+
+      let timedOut = false;
+
+      function isCurrentRequest() {
+        return (
+          mountedRef.current &&
+          sessionRef.current === session &&
+          queueController.current === controller
+        );
+      }
+
       setQueueLoading(true);
       setQueueError(null);
 
-      const timeout = window.setTimeout(
-        () => controller.abort(),
-        10000
-      );
+      const timeout = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, REQUEST_TIMEOUT);
 
       try {
         const response = await api<QueueInfo>(
@@ -500,61 +624,50 @@ export function useTables(options: UseTablesOptions = {}) {
           }
         );
 
-        const validResponse =
-          response &&
-          typeof response.queue_count === "number" &&
-          Number.isFinite(response.queue_count) &&
-          response.queue_count >= 0 &&
-          (
-            response.next_free_table === null ||
-            typeof response.next_free_table === "string"
-          ) &&
-          (
-            response.eta_minutes === null ||
-            (
-              typeof response.eta_minutes === "number" &&
-              Number.isFinite(response.eta_minutes)
-            )
-          ) &&
-          typeof response.median_dining_minutes === "number" &&
-          Number.isFinite(response.median_dining_minutes);
-
-        if (!validResponse) {
-          throw new Error("Invalid queue response.");
-        }
-
         if (
-          mountedRef.current &&
-          !controller.signal.aborted &&
-          queueController.current === controller
+          !isCurrentRequest() ||
+          controller.signal.aborted
         ) {
-          setQueue(response);
+          if (timedOut && isCurrentRequest()) {
+            setQueueError(
+              "Queue request timed out."
+            );
+          }
+
+          return;
         }
-      } catch (error) {
-        if (
-          mountedRef.current &&
-          queueController.current === controller
+
+        if (!isValidQueue(response)) {
+          throw new Error(
+            "Invalid queue response."
+          );
+        }
+
+        setQueue(response);
+      } catch (requestError) {
+        if (!isCurrentRequest()) return;
+
+        if (timedOut) {
+          setQueueError(
+            "Queue request timed out."
+          );
+        } else if (
+          !controller.signal.aborted &&
+          !isAbortError(requestError)
         ) {
           setQueueError(
-            isAbortError(error)
-              ? "Queue request timed out."
-              : getErrorMessage(
-                  error,
-                  "Unable to load queue details."
-                )
+            getErrorMessage(
+              requestError,
+              "Unable to load queue details."
+            )
           );
         }
       } finally {
         window.clearTimeout(timeout);
 
-        if (
-          queueController.current === controller
-        ) {
+        if (isCurrentRequest()) {
           queueController.current = null;
-
-          if (mountedRef.current) {
-            setQueueLoading(false);
-          }
+          setQueueLoading(false);
         }
       }
     },
@@ -562,13 +675,12 @@ export function useTables(options: UseTablesOptions = {}) {
   );
 
   const queueDetailsCurrent =
+    connected &&
+    ready &&
     queue !== null &&
     queueError === null &&
     !queueLoading &&
     queue.queue_count === queueCount;
-
-
-  // Validate waiter and manager actions.
 
   const validateAction = useCallback(
     (
@@ -576,6 +688,10 @@ export function useTables(options: UseTablesOptions = {}) {
       action: TableAction,
       waiterUsername?: string
     ): string | null => {
+      if (!canPerformActions) {
+        return "You do not have permission.";
+      }
+
       if (!ready) {
         return "Restaurant data is not ready.";
       }
@@ -584,15 +700,17 @@ export function useTables(options: UseTablesOptions = {}) {
         return "Live connection is unavailable.";
       }
 
-      if (!canPerformActions) {
-        return "You do not have permission.";
-      }
-
       const table = getTable(tableId);
       const rawTable = getRawTable(tableId);
 
       if (!table || !rawTable) {
         return "Table information is unavailable.";
+      }
+
+      if (
+        mapping.duplicateLiveTableIds.includes(tableId)
+      ) {
+        return "Table information is inconsistent. Refresh before continuing.";
       }
 
       const occupied =
@@ -603,10 +721,10 @@ export function useTables(options: UseTablesOptions = {}) {
       const needsCleaning =
         table.state === "NEEDS_CLEARING";
 
-      const isUnassignedToCurrentWaiter =
+      const assignedToAnotherWaiter =
         authEnabled &&
         isWaiter &&
-        rawTable.assigned_waiter !== user?.username;
+        rawTable.assigned_waiter !== username;
 
       switch (action) {
         case "assign": {
@@ -620,6 +738,10 @@ export function useTables(options: UseTablesOptions = {}) {
 
           if (!waiterUsername?.trim()) {
             return "Please select a waiter.";
+          }
+
+          if (waitersLoading || waitersError) {
+            return "Waiter information is unavailable. Please refresh.";
           }
 
           const validWaiter = waiters.some(
@@ -645,12 +767,12 @@ export function useTables(options: UseTablesOptions = {}) {
             return "The table is not occupied.";
           }
 
-          if (rawTable.waiter_arrived_at) {
-            return "Waiter arrival is already recorded.";
+          if (assignedToAnotherWaiter) {
+            return "This table is not assigned to you.";
           }
 
-          if (isUnassignedToCurrentWaiter) {
-            return "This table is not assigned to you.";
+          if (rawTable.waiter_arrived_at) {
+            return "Waiter arrival is already recorded.";
           }
 
           return null;
@@ -661,12 +783,12 @@ export function useTables(options: UseTablesOptions = {}) {
             return "The table is not occupied.";
           }
 
-          if (rawTable.served) {
-            return "This table is already served.";
+          if (assignedToAnotherWaiter) {
+            return "This table is not assigned to you.";
           }
 
-          if (isUnassignedToCurrentWaiter) {
-            return "This table is not assigned to you.";
+          if (rawTable.served) {
+            return "This table is already served.";
           }
 
           return null;
@@ -677,7 +799,7 @@ export function useTables(options: UseTablesOptions = {}) {
             return "This table does not require cleaning.";
           }
 
-          if (isUnassignedToCurrentWaiter) {
+          if (assignedToAnotherWaiter) {
             return "This cleaning task is not assigned to you.";
           }
 
@@ -695,22 +817,30 @@ export function useTables(options: UseTablesOptions = {}) {
       canManageTables,
       getTable,
       getRawTable,
+      mapping.duplicateLiveTableIds,
       waiters,
+      waitersLoading,
+      waitersError,
       authEnabled,
       isWaiter,
-      user?.username,
+      username,
     ]
   );
 
-
-  // Execute table operations using the existing API.
-
+  // Update tables through confirmed backend operations only.
   const performAction = useCallback(
     async (
       tableId: string,
       action: TableAction,
       waiterUsername?: string
     ): Promise<TableActionResult> => {
+      if (!mountedRef.current) {
+        return {
+          ok: false,
+          error: "Table information is unavailable.",
+        };
+      }
+
       if (
         actionLock.current ||
         activeTableActions.has(tableId)
@@ -721,10 +851,13 @@ export function useTables(options: UseTablesOptions = {}) {
         };
       }
 
+      const selectedWaiter =
+        waiterUsername?.trim();
+
       const validationError = validateAction(
         tableId,
         action,
-        waiterUsername
+        selectedWaiter
       );
 
       if (validationError) {
@@ -736,8 +869,14 @@ export function useTables(options: UseTablesOptions = {}) {
         };
       }
 
-      actionLock.current = true;
+      const controller = new AbortController();
+      const session = sessionRef.current;
 
+      let timedOut = false;
+
+      actionController.current = controller;
+
+      actionLock.current = true;
       activeTableActions.add(tableId);
 
       setPendingAction({
@@ -747,14 +886,18 @@ export function useTables(options: UseTablesOptions = {}) {
 
       setActionError(null);
 
-      const controller = new AbortController();
+      function isCurrentAction() {
+        return (
+          mountedRef.current &&
+          sessionRef.current === session &&
+          actionController.current === controller
+        );
+      }
 
-      actionController.current = controller;
-
-      const timeout = window.setTimeout(
-        () => controller.abort(),
-        15000
-      );
+      const timeout = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, ACTION_TIMEOUT);
 
       try {
         const endpoint =
@@ -768,7 +911,7 @@ export function useTables(options: UseTablesOptions = {}) {
             body:
               action === "assign"
                 ? {
-                    waiter_username: waiterUsername,
+                    waiter_username: selectedWaiter,
                   }
                 : undefined,
 
@@ -776,26 +919,39 @@ export function useTables(options: UseTablesOptions = {}) {
           }
         );
 
+        window.clearTimeout(timeout);
+
         if (response?.ok !== true) {
           throw new Error(
-            "The backend did not confirm the action."
+            "The server did not confirm the action."
           );
         }
 
-        window.clearTimeout(timeout);
+        if (
+          !isCurrentAction() ||
+          controller.signal.aborted
+        ) {
+          const message =
+            "Action was confirmed, but the current view could not be refreshed.";
 
-        // Refresh confirmed backend data instead of
-        // manually modifying AI-generated table states.
+          if (isCurrentAction()) {
+            setActionError(message);
+          }
 
-        if (mountedRef.current) {
-          try {
-            await live.refresh();
-          } catch {
-            if (mountedRef.current) {
-              setActionError(
-                "Action completed, but live data could not be refreshed."
-              );
-            }
+          return {
+            ok: true,
+            tableId,
+            action,
+          };
+        }
+
+        try {
+          await refreshLive();
+        } catch {
+          if (isCurrentAction()) {
+            setActionError(
+              "Action completed, but table information could not be refreshed."
+            );
           }
         }
 
@@ -804,15 +960,19 @@ export function useTables(options: UseTablesOptions = {}) {
           tableId,
           action,
         };
-      } catch (error) {
-        const message = isAbortError(error)
-          ? "Request timed out. Refresh the table before retrying."
-          : getErrorMessage(
-              error,
-              "Unable to complete the table action."
-            );
+      } catch (requestError) {
+        const message =
+          timedOut
+            ? "Request timed out. Refresh the table before retrying."
+            : controller.signal.aborted ||
+                isAbortError(requestError)
+              ? "Request interrupted. Refresh the table before retrying."
+              : getErrorMessage(
+                  requestError,
+                  "Unable to complete the table action."
+                );
 
-        if (mountedRef.current) {
+        if (isCurrentAction()) {
           setActionError(message);
         }
 
@@ -823,59 +983,52 @@ export function useTables(options: UseTablesOptions = {}) {
       } finally {
         window.clearTimeout(timeout);
 
-        actionLock.current = false;
-
         activeTableActions.delete(tableId);
 
-        if (
-          actionController.current === controller
-        ) {
+        if (actionController.current === controller) {
           actionController.current = null;
-        }
+          actionLock.current = false;
 
-        if (mountedRef.current) {
-          setPendingAction(null);
+          if (
+            mountedRef.current &&
+            sessionRef.current === session
+          ) {
+            setPendingAction(null);
+          }
         }
       }
     },
-    [validateAction, live.refresh]
+    [validateAction, refreshLive]
   );
-
-
-  // Individual table operations
 
   const assignWaiter = useCallback(
     (
       tableId: string,
       waiterUsername: string
-    ) => {
-      return performAction(
+    ) =>
+      performAction(
         tableId,
         "assign",
         waiterUsername
-      );
-    },
+      ),
     [performAction]
   );
 
   const markArrived = useCallback(
-    (tableId: string) => {
-      return performAction(tableId, "arrived");
-    },
+    (tableId: string) =>
+      performAction(tableId, "arrived"),
     [performAction]
   );
 
   const markServed = useCallback(
-    (tableId: string) => {
-      return performAction(tableId, "served");
-    },
+    (tableId: string) =>
+      performAction(tableId, "served"),
     [performAction]
   );
 
   const markCleaned = useCallback(
-    (tableId: string) => {
-      return performAction(tableId, "cleaned");
-    },
+    (tableId: string) =>
+      performAction(tableId, "cleaned"),
     [performAction]
   );
 
@@ -883,37 +1036,45 @@ export function useTables(options: UseTablesOptions = {}) {
     setActionError(null);
   }, []);
 
-
-  // Refresh restaurant information.
-
   const refresh = useCallback(
     async (): Promise<void> => {
-      if (refreshLock.current) return;
+      if (
+        !mountedRef.current ||
+        refreshLock.current
+      ) {
+        return;
+      }
+
+      const session = sessionRef.current;
 
       refreshLock.current = true;
       setRefreshing(true);
 
       try {
-        const requests: Promise<void>[] = [
-          live.refresh(),
-          refreshQueue(),
+        const requests = [
+          Promise.resolve().then(refreshLive),
+          Promise.resolve().then(refreshQueue),
         ];
 
         if (loadWaiters && canManageTables) {
-          requests.push(refreshWaiters());
+          requests.push(
+            Promise.resolve().then(refreshWaiters)
+          );
         }
 
         await Promise.allSettled(requests);
       } finally {
-        refreshLock.current = false;
+        if (sessionRef.current === session) {
+          refreshLock.current = false;
 
-        if (mountedRef.current) {
-          setRefreshing(false);
+          if (mountedRef.current) {
+            setRefreshing(false);
+          }
         }
       }
     },
     [
-      live.refresh,
+      refreshLive,
       refreshQueue,
       refreshWaiters,
       loadWaiters,
@@ -921,28 +1082,23 @@ export function useTables(options: UseTablesOptions = {}) {
     ]
   );
 
-
-  // Reuse the existing WebSocket connection.
-
+  // LiveProvider owns the WebSocket connection.
   const reconnect = useCallback(() => {
-    live.reconnect();
-  }, [live.reconnect]);
-
+    reconnectLive();
+  }, [reconnectLive]);
 
   return {
-    // Backend data
+    // Shared restaurant data
     liveTables,
     layout,
     alerts,
-
-    // Restaurant data
     tables,
     floorTables,
     restaurantLayout,
     mapping,
     mappingComplete,
 
-    // Statistics
+    // Table statistics
     summary,
     occupiedTables,
     availableTables,
@@ -951,15 +1107,13 @@ export function useTables(options: UseTablesOptions = {}) {
     serviceDueTables,
     assignedTables,
 
-    // 3D layout
+    // Spatial layout
     worldDimensions,
     entranceWorldPosition,
 
-    // Table lookup
+    // Table lookup and selection
     getTable,
     getRawTable,
-
-    // Selection
     selectedTableId,
     selectedTable,
     selectedFloorTable,
@@ -967,7 +1121,7 @@ export function useTables(options: UseTablesOptions = {}) {
     selectTable,
     clearSelection,
 
-    // Waiter management
+    // Waiter accounts
     waiters,
     waitersLoading,
     waitersError,
@@ -981,7 +1135,7 @@ export function useTables(options: UseTablesOptions = {}) {
     queueDetailsCurrent,
     refreshQueue,
 
-    // Live connection
+    // Connection state
     connected,
     connection,
     ready,
@@ -996,7 +1150,7 @@ export function useTables(options: UseTablesOptions = {}) {
     canManageTables,
     canPerformActions,
 
-    // Table operations
+    // Table actions
     pendingAction,
     actionError,
     validateAction,

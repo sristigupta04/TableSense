@@ -2,7 +2,6 @@
 import { Link, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
-import { getDefaultRoute } from "../../config/navigation";
 import ConfirmDialog from "../common/ConfirmDialog";
 
 interface ProfileMenuProps {
@@ -10,6 +9,29 @@ interface ProfileMenuProps {
   onClose: () => void;
   className?: string;
 }
+
+type MenuIconName = "profile" | "history" | "shield" | "logout";
+
+const accountLinks = [
+  {
+    label: "My Profile",
+    path: "/profile",
+    icon: "profile",
+  },
+  {
+    label: "Account Activity",
+    path: "/account/activity",
+    icon: "history",
+  },
+  {
+    label: "Security",
+    path: "/account/security",
+    icon: "shield",
+  },
+] as const;
+
+const menuItemClassName =
+  "flex min-h-[44px] w-full min-w-0 items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-sm font-medium text-muted no-underline transition-colors hover:bg-neutral-100 hover:text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 motion-reduce:transition-none";
 
 function ProfileMenu({
   open,
@@ -26,9 +48,11 @@ function ProfileMenu({
     if (!open || confirmLogout) return;
 
     function handleOutsideClick(event: PointerEvent) {
+      const target = event.target;
+
       if (
-        event.target instanceof Node &&
-        !menuRef.current?.contains(event.target)
+        target instanceof Node &&
+        !menuRef.current?.contains(target)
       ) {
         onClose();
       }
@@ -40,46 +64,34 @@ function ProfileMenu({
       }
     }
 
-    document.addEventListener(
-      "pointerdown",
-      handleOutsideClick
-    );
-
+    document.addEventListener("pointerdown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
 
     return () => {
-      document.removeEventListener(
-        "pointerdown",
-        handleOutsideClick
-      );
-
-      document.removeEventListener(
-        "keydown",
-        handleEscape
-      );
+      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
     };
   }, [open, onClose, confirmLogout]);
 
   if (!user) return null;
 
-  const isManager = user.role === "manager";
+  const username = user.username.trim() || "User";
+
+  const roleLabel =
+    user.role === "manager"
+      ? "Restaurant Manager"
+      : user.role === "waiter"
+        ? "Waiter"
+        : user.role;
 
   async function handleLogout() {
     await logout();
+
     setConfirmLogout(false);
     onClose();
 
     navigate("/login", { replace: true });
   }
-
-  const itemClassName = `
-    flex min-h-[44px] w-full items-center gap-3
-    rounded-lg border-0 bg-transparent px-3 py-2.5
-    text-left text-sm font-medium text-neutral-600
-    no-underline transition-colors
-    hover:bg-surface hover:text-heading
-    motion-reduce:transition-none
-  `;
 
   return (
     <>
@@ -87,162 +99,107 @@ function ProfileMenu({
         <div
           ref={menuRef}
           aria-label="Account options"
-          className={`
-            absolute right-0 top-full z-50 mt-3
-            w-[280px] max-w-[calc(100vw-32px)]
-            overflow-hidden rounded-card
-            border border-solid border-neutral-200
-            bg-white shadow-panel animate-fade-in
-            motion-reduce:animate-none
-            ${className}
-          `}
+          className={`absolute right-0 top-full z-50 mt-2
+            max-h-[calc(100dvh-5rem)] w-[280px]
+            max-w-[calc(100vw-1.5rem)]
+            overflow-y-auto overscroll-contain
+            rounded-card border border-neutral-200
+            bg-white shadow-panel
+            ${className}`}
         >
-          {/* Account information */}
-          <div className="p-4">
-            <div className="flex items-center gap-3">
-              <div
-                className="
-                  flex h-12 w-12 shrink-0 items-center
-                  justify-center rounded-full bg-brand-100
-                  text-lg font-bold uppercase text-brand-700
-                "
-              >
-                {user.username.charAt(0) || "U"}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="m-0 truncate text-sm font-semibold text-heading">
-                  {user.username}
-                </p>
-
-                <p className="mb-0 mt-1 text-xs text-muted">
-                  {isManager
-                    ? "Restaurant administrator"
-                    : "Restaurant staff"}
-                </p>
-              </div>
+          <div className="flex min-w-0 items-center gap-3 px-4 py-4">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-base font-semibold uppercase text-brand-700 sm:h-12 sm:w-12 sm:text-lg"
+            >
+              {username.charAt(0)}
             </div>
 
-            <span
-              className="
-                mt-4 inline-flex rounded-full
-                bg-brand-50 px-3 py-1
-                text-xs font-semibold capitalize
-                text-brand-700
-              "
-            >
-              {user.role}
-            </span>
+            <div className="min-w-0 flex-1">
+              <p
+                title={username}
+                className="m-0 truncate text-sm font-semibold text-heading"
+              >
+                {username}
+              </p>
+
+              <p className="mb-0 mt-1 break-words text-xs leading-relaxed text-muted">
+                {roleLabel}
+              </p>
+            </div>
           </div>
 
-          <div className="h-px bg-neutral-200" />
-
-          {/* Account navigation */}
           <nav
             aria-label="Account navigation"
-            className="flex flex-col gap-1 p-2"
+            className="flex flex-col gap-1 border-t border-neutral-200 p-2"
           >
-            <Link
-              to={getDefaultRoute(user.role)}
-              onClick={onClose}
-              className={itemClassName}
-            >
-              <MenuIcon name="dashboard" />
-              <span>{isManager ? "Dashboard" : "Waiter Dashboard"}</span>
-            </Link>
-
-            <Link to="/profile" onClick={onClose} className={itemClassName}>
-              <MenuIcon name="profile" /><span>My Profile</span>
-            </Link>
-            <Link to="/account/activity" onClick={onClose} className={itemClassName}>
-              <MenuIcon name="history" /><span>Account Activity</span>
-            </Link>
-            <Link to="/account/security" onClick={onClose} className={itemClassName}>
-              <MenuIcon name="shield" /><span>Security</span>
-            </Link>
-            {isManager && (
+            {accountLinks.map(({ label, path, icon }) => (
               <Link
-                to="/settings"
+                key={path}
+                to={path}
                 onClick={onClose}
-                className={itemClassName}
+                className={menuItemClassName}
               >
-                <MenuIcon name="settings" />
-                <span>Restaurant settings</span>
+                <MenuIcon name={icon} />
+
+                <span className="min-w-0 break-words">
+                  {label}
+                </span>
               </Link>
-            )}
+            ))}
           </nav>
 
           {authEnabled && (
-            <>
-              <div className="h-px bg-neutral-200" />
-
-              <div className="p-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmLogout(true)}
-                  className="
-                    flex min-h-[44px] w-full
-                    cursor-pointer items-center gap-3
-                    rounded-lg border-0 bg-transparent
-                    px-3 py-2.5 text-left text-sm
-                    font-semibold text-red-600
-                    transition-colors hover:bg-red-50
-                    motion-reduce:transition-none
-                  "
-                >
-                  <MenuIcon name="logout" />
-                  <span>Sign out</span>
-                </button>
-              </div>
-            </>
+            <div className="border-t border-neutral-200 p-2">
+              <button
+                type="button"
+                onClick={() => setConfirmLogout(true)}
+                className="flex min-h-[44px] w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-3 py-2.5 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-500 motion-reduce:transition-none"
+              >
+                <MenuIcon name="logout" />
+                <span>Sign out</span>
+              </button>
+            </div>
           )}
-
-          <div className="bg-surface px-4 py-3">
-            <p className="m-0 text-center text-[11px] text-muted">
-              TableSense Restaurant Intelligence
-            </p>
-          </div>
         </div>
       )}
 
-      <ConfirmDialog
-        open={confirmLogout}
-        title="Sign out of TableSense?"
-        message="Your current session will end. You can sign in again whenever you need to access your restaurant workspace."
-        confirmText="Sign out"
-        cancelText="Stay signed in"
-        variant="danger"
-        onConfirm={handleLogout}
-        onCancel={() => setConfirmLogout(false)}
-      />
+      {authEnabled && (
+        <ConfirmDialog
+          open={confirmLogout}
+          title="Sign out?"
+          message="Are you sure you want to sign out of your account?"
+          confirmText="Sign out"
+          cancelText="Cancel"
+          variant="danger"
+          onConfirm={handleLogout}
+          onCancel={() => setConfirmLogout(false)}
+        />
+      )}
     </>
   );
 }
 
-function MenuIcon({
-  name,
-}: {
-  name: "dashboard" | "settings" | "logout" | "profile" | "history" | "shield";
-}) {
+function MenuIcon({ name }: { name: MenuIconName }) {
   const icons = {
-    profile: <><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></>,
-    history: <><path d="M3 12a9 9 0 1 1 3 7M3 4v8h8"/><path d="M12 7v5l3 2"/></>,
-    shield: <><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></>,
-    dashboard: (
+    profile: (
       <>
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        <circle cx="12" cy="7" r="4" />
+        <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
       </>
     ),
 
-    settings: (
+    history: (
       <>
-        <path d="M4 6h16M4 12h16M4 18h16" />
-        <circle cx="8" cy="6" r="2" fill="currentColor" />
-        <circle cx="16" cy="12" r="2" fill="currentColor" />
-        <circle cx="10" cy="18" r="2" fill="currentColor" />
+        <path d="M3 12a9 9 0 1 1 3 7M3 4v8h8" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
+
+    shield: (
+      <>
+        <path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z" />
+        <path d="m8 12 3 3 5-6" />
       </>
     ),
 

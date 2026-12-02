@@ -1,13 +1,8 @@
-﻿import { useState } from "react";
-import type { HTMLAttributes } from "react";
+﻿import { useState, type HTMLAttributes } from "react";
 
 type AvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
 
-type AvatarStatus =
-  | "online"
-  | "offline"
-  | "busy"
-  | "away";
+type AvatarStatus = "online" | "offline" | "busy" | "away";
 
 type AvatarVariant =
   | "brand"
@@ -51,12 +46,19 @@ const statusStyles: Record<AvatarStatus, string> = {
 };
 
 const statusSizes: Record<AvatarSize, string> = {
-  xs: "h-2 w-2",
-  sm: "h-2.5 w-2.5",
-  md: "h-3 w-3",
-  lg: "h-3.5 w-3.5",
-  xl: "h-4 w-4",
-  "2xl": "h-5 w-5",
+  xs: "h-2 w-2 border",
+  sm: "h-2.5 w-2.5 border",
+  md: "h-3 w-3 border-2",
+  lg: "h-3.5 w-3.5 border-2",
+  xl: "h-4 w-4 border-2",
+  "2xl": "h-5 w-5 border-2",
+};
+
+const statusLabels: Record<AvatarStatus, string> = {
+  online: "Online",
+  offline: "Offline",
+  busy: "Busy",
+  away: "Away",
 };
 
 function getInitials(name?: string): string {
@@ -64,14 +66,51 @@ function getInitials(name?: string): string {
 
   if (!words?.length) return "";
 
-  const firstInitial = Array.from(words[0])[0] ?? "";
+  const first = Array.from(words[0])[0] ?? "";
 
-  const lastInitial =
+  const last =
     words.length > 1
       ? Array.from(words[words.length - 1])[0] ?? ""
       : "";
 
-  return `${firstInitial}${lastInitial}`.toUpperCase();
+  return `${first}${last}`.toUpperCase();
+}
+
+interface AvatarImageProps {
+  src?: string;
+  initials: string;
+}
+
+function AvatarImage({
+  src,
+  initials,
+}: AvatarImageProps) {
+  const [failed, setFailed] = useState(false);
+
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className="block h-full w-full object-cover object-center"
+      />
+    );
+  }
+
+  return initials ? (
+    <span
+      aria-hidden="true"
+      className="max-w-full select-none truncate px-0.5 leading-none"
+    >
+      {initials}
+    </span>
+  ) : (
+    <UserIcon />
+  );
 }
 
 function Avatar({
@@ -85,72 +124,57 @@ function Avatar({
   className = "",
   ...props
 }: AvatarProps) {
-  const [failedImage, setFailedImage] = useState<string | null>(
-    null
-  );
-
   const initials = getInitials(name);
-  const showImage = Boolean(src && failedImage !== src);
+  const imageSource = src?.trim() || undefined;
 
   const avatarLabel =
     alt ?? (name?.trim() || "User avatar");
 
-  const accessibleLabel = status
-    ? `${avatarLabel}, ${status}`
-    : avatarLabel;
+  const statusLabel = status
+    ? statusLabels[status]
+    : undefined;
+
+  const accessibleLabel = [
+    avatarLabel,
+    statusLabel,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const shape =
+    rounded === "full"
+      ? "rounded-full"
+      : "rounded-xl";
 
   return (
     <div
-      role="img"
-      aria-label={accessibleLabel}
-      className={`
-        relative inline-flex shrink-0
-        ${sizeStyles[size]}
-        ${className}
-      `}
+      role={accessibleLabel ? "img" : undefined}
+      aria-label={accessibleLabel || undefined}
+      aria-hidden={accessibleLabel ? undefined : true}
+      className={`relative inline-flex shrink-0 align-middle ${
+        sizeStyles[size] ?? sizeStyles.md
+      } ${className}`}
       {...props}
     >
-      {/* Profile image or fallback */}
       <div
-        className={`
-          flex h-full w-full items-center
-          justify-center overflow-hidden
-          select-none font-semibold
-          ${variantStyles[variant]}
-          ${rounded === "full" ? "rounded-full" : "rounded-xl"}
-        `}
+        className={`flex h-full w-full min-w-0 select-none items-center justify-center overflow-hidden font-semibold ${
+          variantStyles[variant] ?? variantStyles.brand
+        } ${shape}`}
       >
-        {showImage && src ? (
-          <img
-            key={src}
-            src={src}
-            alt=""
-            draggable={false}
-            loading="lazy"
-            onError={() => setFailedImage(src)}
-            className="h-full w-full object-cover"
-          />
-        ) : initials ? (
-          <span aria-hidden="true">
-            {initials}
-          </span>
-        ) : (
-          <UserIcon />
-        )}
+        <AvatarImage
+          key={imageSource ?? "fallback"}
+          src={imageSource}
+          initials={initials}
+        />
       </div>
 
-      {/* Optional availability indicator */}
-      {status && (
+      {status && statusLabel && (
         <span
           aria-hidden="true"
-          title={status}
-          className={`
-            absolute bottom-0 right-0
-            rounded-full border-2
-            border-solid border-white
-            ${statusStyles[status]}
-            ${statusSizes[size]}
-          `}
+          title={statusLabel}
+          className={`pointer-events-none absolute bottom-0 right-0 shrink-0 rounded-full border-solid border-white ${
+            statusStyles[status]
+          } ${statusSizes[size] ?? statusSizes.md}`}
         />
       )}
     </div>
@@ -160,7 +184,7 @@ function Avatar({
 function UserIcon() {
   return (
     <svg
-      className="h-1/2 w-1/2"
+      className="h-1/2 w-1/2 shrink-0"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

@@ -1,6 +1,8 @@
 ﻿import { Link } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
+import { getDefaultRoute } from "../../config/navigation";
+
 import AuthLogo from "../../components/auth/AuthLogo";
 import AuthFooter from "../../components/auth/AuthFooter";
 import Button from "../../components/ui/Button";
@@ -12,80 +14,71 @@ interface ServerErrorProps {
 }
 
 function ServerError({
-  message = "Something went wrong while connecting to the server. Please try again.",
+  message = "We're unable to complete your request right now. Please try again.",
   onRetry,
   loading = false,
 }: ServerErrorProps) {
   const { user } = useAuth();
 
-  const destination = !user
-    ? "/login"
-    : user.role === "manager"
-      ? "/"
-      : "/waiter";
+  const destination = getDefaultRoute(user?.role);
+
+  const returnLabel =
+    user?.role === "manager" ||
+    user?.role === "waiter"
+      ? "Back to dashboard"
+      : "Back to sign in";
 
   function handleRetry() {
     if (loading) return;
 
     if (onRetry) {
       onRetry();
-    } else {
-      window.location.reload();
+      return;
     }
+
+    window.location.reload();
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-white px-6">
-      <header className="flex justify-center py-8">
+    <main
+      className="
+        !m-0 flex min-h-screen min-h-[100dvh]
+        w-full min-w-0 !max-w-none flex-col
+        bg-white !px-4 !py-0 sm:!px-6
+      "
+    >
+      <header className="flex shrink-0 justify-center py-6 sm:py-8">
         <AuthLogo />
       </header>
 
-      <section className="flex flex-1 items-center justify-center py-12">
+      <section className="flex min-w-0 flex-1 items-center justify-center py-8 sm:py-12">
         <div
-          className="
-            flex w-full max-w-md flex-col items-center
-            gap-5 text-center animate-slide-up
-            motion-reduce:animate-none
-          "
+          aria-busy={loading}
+          className="flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-center sm:gap-5"
         >
-          <div
+          <span
+            aria-hidden="true"
             className="
-              flex h-24 w-24 items-center justify-center
-              rounded-3xl bg-brand-50 text-brand-500
+              text-7xl font-bold leading-none
+              tracking-tighter text-brand-500
+              sm:text-8xl
             "
           >
-            <ServerIcon />
-          </div>
-
-          <span className="text-sm font-semibold tracking-widest text-brand-700">
-            SERVER ERROR
+            500
           </span>
 
-          <h1 className="m-0 text-3xl font-bold tracking-tight text-heading sm:text-4xl">
+          <h1 className="!m-0 text-2xl font-semibold tracking-tight text-heading sm:text-3xl">
             Something went wrong
           </h1>
 
-          <p className="m-0 text-sm leading-relaxed text-muted">
+          <p
+            role="alert"
+            className="!m-0 max-w-sm break-words text-sm leading-relaxed text-muted"
+          >
             {message}
           </p>
 
-          <div
-            className="
-              w-full rounded-card border border-solid
-              border-neutral-200 bg-surface p-4
-            "
-          >
-            <p className="m-0 text-sm font-medium text-heading">
-              Unable to complete your request
-            </p>
-
-            <p className="mb-0 mt-2 text-xs leading-relaxed text-muted">
-              Check your internet connection or try again
-              in a moment.
-            </p>
-          </div>
-
-          <div className="flex w-full flex-col gap-3">
+          <div className="mt-2 flex w-full max-w-[280px] flex-col gap-3">
             <Button
               type="button"
               variant="primary"
@@ -103,71 +96,48 @@ function ServerError({
               to={destination}
               replace
               className="
-                inline-flex min-h-[48px] items-center
-                justify-center rounded-button
-                border border-solid border-neutral-200
-                bg-white px-5 py-3 text-sm font-semibold
-                text-heading no-underline
-                transition-colors duration-200
-                hover:bg-surface
+                inline-flex min-h-[48px] w-full
+                items-center justify-center gap-2
+                rounded-button border border-solid
+                border-neutral-200 bg-white
+                px-5 py-3 text-sm font-medium
+                !text-heading !no-underline
+                transition-colors
+                hover:bg-neutral-50
+                focus-visible:outline
+                focus-visible:outline-2
+                focus-visible:outline-offset-2
+                focus-visible:outline-brand-500
                 motion-reduce:transition-none
               "
             >
-              {user ? "Back to dashboard" : "Back to login"}
+              {returnLabel}
             </Link>
           </div>
-
-          <p className="m-0 text-xs leading-relaxed text-muted">
-            If the problem persists, contact your restaurant
-            administrator.
-          </p>
         </div>
       </section>
 
-      <AuthFooter />
+      <div className="shrink-0 py-5">
+        <AuthFooter />
+      </div>
     </main>
-  );
-}
-
-function ServerIcon() {
-  return (
-    <svg
-      className="h-12 w-12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="3" y="3" width="18" height="7" rx="2" />
-      <rect x="3" y="14" width="18" height="7" rx="2" />
-      <path d="M7 6.5h.01" />
-      <path d="M7 17.5h.01" />
-      <path d="M15 6.5h3" />
-      <path d="m15 16 3 3" />
-      <path d="m18 16-3 3" />
-    </svg>
   );
 }
 
 function RefreshIcon() {
   return (
     <svg
-      className="h-4 w-4"
+      className="h-4 w-4 shrink-0"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M20 7v5h-5" />
-      <path d="M4 17v-5h5" />
-      <path d="M6 7a7 7 0 0 1 12-2l2 7" />
-      <path d="M18 17a7 7 0 0 1-12 2l-2-7" />
+      <path d="M20 11a8 8 0 1 0-2 6" />
+      <path d="M20 4v7h-7" />
     </svg>
   );
 }

@@ -1,5 +1,11 @@
-﻿import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+﻿import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 interface DropdownOption {
   value: string;
@@ -31,121 +37,260 @@ function Dropdown({
   className = "",
 }: DropdownProps) {
   const id = useId();
+
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-
-  const selected = options.find((option) => option.value === value);
-
-  const availableIndexes = options.reduce<number[]>(
-    (indexes, option, index) => {
-      if (!option.disabled) indexes.push(index);
-      return indexes;
-    },
-    []
+  const [activeValue, setActiveValue] = useState<string | null>(
+    null
   );
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const [placement, setPlacement] = useState<"top" | "bottom">(
+    "bottom"
+  );
 
-    function handleOutsideClick(event: PointerEvent) {
+  const [menuHeight, setMenuHeight] = useState(256);
+
+  const open = isOpen && !disabled;
+
+  const selected = options.find(
+    (option) => option.value === value
+  );
+
+  const availableOptions = options.filter(
+    (option) => !option.disabled
+  );
+
+  const activeIndex = options.findIndex(
+    (option) =>
+      option.value === activeValue && !option.disabled
+  );
+
+  const activeOption =
+    activeIndex >= 0 ? options[activeIndex] : undefined;
+
+  function closeDropdown() {
+    setIsOpen(false);
+    setActiveValue(null);
+  }
+
+  useEffect(() => {
+    if (disabled) {
+      setIsOpen(false);
+      setActiveValue(null);
+    }
+  }, [disabled]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handleOutsidePointer(event: PointerEvent) {
       if (
         event.target instanceof Node &&
         !containerRef.current?.contains(event.target)
       ) {
         setIsOpen(false);
+        setActiveValue(null);
       }
     }
 
-    document.addEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener(
+      "pointerdown",
+      handleOutsidePointer
+    );
 
     return () => {
-      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener(
+        "pointerdown",
+        handleOutsidePointer
+      );
     };
-  }, [isOpen]);
+  }, [open]);
 
   useEffect(() => {
-    if (disabled) setIsOpen(false);
-  }, [disabled]);
+    if (!open) return;
+
+    function updatePlacement() {
+      const trigger = buttonRef.current;
+
+      if (!trigger) return;
+
+      const bounds = trigger.getBoundingClientRect();
+
+      const viewportHeight =
+        window.visualViewport?.height ?? window.innerHeight;
+
+      const viewportTop =
+        window.visualViewport?.offsetTop ?? 0;
+
+      const viewportBottom = viewportTop + viewportHeight;
+
+      const spaceBelow = Math.max(
+        0,
+        viewportBottom - bounds.bottom - 16
+      );
+
+      const spaceAbove = Math.max(
+        0,
+        bounds.top - viewportTop - 16
+      );
+
+      const shouldOpenAbove =
+        spaceBelow < 256 && spaceAbove > spaceBelow;
+
+      const availableSpace = shouldOpenAbove
+        ? spaceAbove
+        : spaceBelow;
+
+      setPlacement(
+        shouldOpenAbove ? "top" : "bottom"
+      );
+
+      setMenuHeight(
+        Math.max(0, Math.min(256, availableSpace))
+      );
+    }
+
+    updatePlacement();
+
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", updatePlacement, true);
+
+    window.visualViewport?.addEventListener(
+      "resize",
+      updatePlacement
+    );
+
+    window.visualViewport?.addEventListener(
+      "scroll",
+      updatePlacement
+    );
+
+    return () => {
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener(
+        "scroll",
+        updatePlacement,
+        true
+      );
+
+      window.visualViewport?.removeEventListener(
+        "resize",
+        updatePlacement
+      );
+
+      window.visualViewport?.removeEventListener(
+        "scroll",
+        updatePlacement
+      );
+    };
+  }, [open]);
 
   useEffect(() => {
-    if (!isOpen || activeIndex < 0) return;
+    if (!open || activeIndex < 0) return;
 
-    document
-      .getElementById(`${id}-option-${activeIndex}`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [isOpen, activeIndex, id]);
+    const list = listRef.current;
 
-  function openDropdown() {
+    const option = document.getElementById(
+      `${id}-option-${activeIndex}`
+    );
+
+    if (!list || !option) return;
+
+    const listBounds = list.getBoundingClientRect();
+    const optionBounds = option.getBoundingClientRect();
+
+    if (optionBounds.top < listBounds.top) {
+      list.scrollTop -=
+        listBounds.top - optionBounds.top;
+    } else if (optionBounds.bottom > listBounds.bottom) {
+      list.scrollTop +=
+        optionBounds.bottom - listBounds.bottom;
+    }
+  }, [open, activeIndex, id, menuHeight]);
+
+  function openDropdown(fromEnd = false) {
     if (disabled) return;
 
-    const selectedIndex = options.findIndex(
-      (option) => option.value === value && !option.disabled
+    const current = availableOptions.find(
+      (option) => option.value === value
     );
 
-    setActiveIndex(
-      selectedIndex >= 0
-        ? selectedIndex
-        : availableIndexes[0] ?? -1
-    );
+    const initial = fromEnd
+      ? availableOptions[availableOptions.length - 1]
+      : current ?? availableOptions[0];
 
+    setActiveValue(initial?.value ?? null);
     setIsOpen(true);
   }
 
   function selectOption(option: DropdownOption) {
     if (disabled || option.disabled) return;
 
-    onChange(option.value);
-    setIsOpen(false);
+    closeDropdown();
+
+    if (option.value !== value) {
+      onChange(option.value);
+    }
+
     buttonRef.current?.focus();
   }
 
-  function moveSelection(direction: number) {
-    if (!availableIndexes.length) return;
+  function moveSelection(direction: 1 | -1) {
+    if (availableOptions.length === 0) return;
 
-    const current = availableIndexes.indexOf(activeIndex);
+    const currentIndex = availableOptions.findIndex(
+      (option) => option.value === activeValue
+    );
 
-    if (current === -1) {
-      setActiveIndex(
-        direction > 0
-          ? availableIndexes[0]
-          : availableIndexes[availableIndexes.length - 1]
-      );
+    if (currentIndex < 0) {
+      const next = direction === 1
+        ? availableOptions[0]
+        : availableOptions[availableOptions.length - 1];
+
+      setActiveValue(next.value);
 
       return;
     }
 
-    const next =
-      (current + direction + availableIndexes.length) %
-      availableIndexes.length;
+    const nextIndex =
+      (
+        currentIndex +
+        direction +
+        availableOptions.length
+      ) % availableOptions.length;
 
-    setActiveIndex(availableIndexes[next]);
+    setActiveValue(
+      availableOptions[nextIndex].value
+    );
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+  function handleKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>
+  ) {
     if (disabled) return;
 
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
 
-        if (isOpen) moveSelection(1);
-        else openDropdown();
+        if (open) {
+          moveSelection(1);
+        } else {
+          openDropdown();
+        }
 
         break;
 
       case "ArrowUp":
         event.preventDefault();
 
-        if (isOpen) {
+        if (open) {
           moveSelection(-1);
         } else {
-          setIsOpen(true);
-          setActiveIndex(
-            availableIndexes[availableIndexes.length - 1] ?? -1
-          );
+          openDropdown(true);
         }
 
         break;
@@ -154,57 +299,93 @@ function Dropdown({
       case " ":
         event.preventDefault();
 
-        if (!isOpen) {
+        if (event.repeat) return;
+
+        if (!open) {
           openDropdown();
-        } else if (options[activeIndex]) {
-          selectOption(options[activeIndex]);
+        } else if (activeOption) {
+          selectOption(activeOption);
         }
 
         break;
 
       case "Escape":
-        if (isOpen) {
+        if (open) {
           event.preventDefault();
           event.stopPropagation();
-          setIsOpen(false);
+
+          closeDropdown();
         }
 
         break;
 
       case "Home":
-        if (isOpen) {
+        if (open) {
           event.preventDefault();
-          setActiveIndex(availableIndexes[0] ?? -1);
+
+          setActiveValue(
+            availableOptions[0]?.value ?? null
+          );
         }
 
         break;
 
       case "End":
-        if (isOpen) {
+        if (open) {
           event.preventDefault();
-          setActiveIndex(
-            availableIndexes[availableIndexes.length - 1] ?? -1
+
+          setActiveValue(
+            availableOptions[availableOptions.length - 1]
+              ?.value ?? null
           );
         }
 
         break;
 
       case "Tab":
-        setIsOpen(false);
+        closeDropdown();
         break;
     }
   }
 
+  const triggerClass = [
+    "flex min-h-[44px] w-full min-w-0 cursor-pointer",
+    "items-center justify-between gap-3",
+    "rounded-input border border-solid bg-white",
+    "px-3 py-2.5 text-left text-sm sm:px-4",
+    "transition-colors duration-150",
+    "focus-visible:outline focus-visible:outline-2",
+    "focus-visible:outline-offset-2 focus-visible:outline-brand-500",
+    "disabled:cursor-not-allowed disabled:bg-neutral-100",
+    "disabled:opacity-60 motion-reduce:transition-none",
+
+    error
+      ? "border-red-500"
+      : open
+        ? "border-brand-500 ring-2 ring-brand-100"
+        : "border-neutral-200 enabled:hover:border-neutral-300",
+  ].join(" ");
+
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${className}`}
+      className={`relative w-full min-w-0 max-w-full ${className}`}
+      onBlur={(event) => {
+        const nextTarget = event.relatedTarget;
+
+        if (
+          !nextTarget ||
+          !event.currentTarget.contains(nextTarget)
+        ) {
+          closeDropdown();
+        }
+      }}
     >
       {label && (
         <label
           id={`${id}-label`}
           htmlFor={`${id}-trigger`}
-          className="mb-2 block text-sm font-medium text-heading"
+          className="mb-2 block break-words text-sm font-medium text-heading"
         >
           {label}
         </label>
@@ -216,82 +397,119 @@ function Dropdown({
         type="button"
         role="combobox"
         aria-haspopup="listbox"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? `${id}-listbox` : undefined}
-        aria-labelledby={label ? `${id}-label` : undefined}
-        aria-label={!label ? placeholder : undefined}
+        aria-expanded={open}
+        aria-controls={
+          open ? `${id}-listbox` : undefined
+        }
+        aria-labelledby={
+          label ? `${id}-label` : undefined
+        }
+        aria-label={
+          !label ? placeholder : undefined
+        }
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={
+          error ? `${id}-error` : undefined
+        }
         aria-activedescendant={
-          isOpen && options[activeIndex] && !options[activeIndex].disabled
+          open && activeIndex >= 0
             ? `${id}-option-${activeIndex}`
             : undefined
         }
         disabled={disabled}
         onKeyDown={handleKeyDown}
         onClick={() => {
-          if (isOpen) setIsOpen(false);
-          else openDropdown();
-        }}
-        className={`
-          flex min-h-[48px] w-full cursor-pointer
-          items-center justify-between gap-3
-          rounded-input border border-solid
-          bg-white px-4 py-3 text-left text-sm
-          transition-colors motion-reduce:transition-none
-          disabled:cursor-not-allowed
-          disabled:bg-neutral-100 disabled:opacity-60
-          ${
-            error
-              ? "border-red-500"
-              : isOpen
-                ? "border-brand-500 ring-2 ring-brand-100"
-                : "border-neutral-200 hover:border-neutral-300"
+          if (open) {
+            closeDropdown();
+          } else {
+            openDropdown();
           }
-        `}
+        }}
+        className={triggerClass}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          {selected?.icon && (
-            <span aria-hidden="true" className="shrink-0 text-brand-600">
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          {selected?.icon != null && (
+            <span
+              aria-hidden="true"
+              className="inline-flex shrink-0 items-center text-brand-600"
+            >
               {selected.icon}
             </span>
           )}
 
           <span
-            className={`truncate ${
-              selected ? "font-medium text-heading" : "text-muted"
+            title={selected?.label ?? placeholder}
+            className={`min-w-0 truncate ${
+              selected
+                ? "font-medium text-heading"
+                : "text-muted"
             }`}
           >
             {selected?.label ?? placeholder}
           </span>
         </span>
 
-        <ChevronIcon open={isOpen} />
+        <ChevronIcon open={open} />
       </button>
 
-      {isOpen && !disabled && (
+      {open && (
         <div
+          ref={listRef}
           id={`${id}-listbox`}
           role="listbox"
-          aria-labelledby={label ? `${id}-label` : undefined}
-          aria-label={!label ? placeholder : undefined}
-          className="
-            absolute left-0 right-0 top-full z-50
-            mt-2 max-h-64 overflow-y-auto
-            rounded-card border border-solid
-            border-neutral-200 bg-white p-1.5
-            shadow-panel animate-fade-in
-            motion-reduce:animate-none
-          "
+          aria-labelledby={
+            label ? `${id}-label` : undefined
+          }
+          aria-label={
+            !label ? placeholder : undefined
+          }
+          style={{
+            maxHeight: menuHeight,
+          }}
+          className={`absolute inset-x-0 z-50 min-w-0 overflow-y-auto overscroll-contain rounded-card border border-solid border-neutral-200 bg-white p-1.5 shadow-panel ${
+            placement === "top"
+              ? "bottom-full mb-2"
+              : "top-full mt-2"
+          }`}
         >
           {options.length === 0 ? (
-            <p className="m-0 px-3 py-4 text-center text-sm text-muted">
+            <div
+              role="option"
+              aria-disabled="true"
+              aria-selected="false"
+              className="px-3 py-4 text-center text-sm text-muted"
+            >
               No options available
-            </p>
+            </div>
           ) : (
             options.map((option, index) => {
               const isSelected = option.value === value;
-              const isActive = index === activeIndex;
+
+              const isActive =
+                option.value === activeValue &&
+                !option.disabled;
+
+              const optionClass = [
+                "flex min-h-[44px] min-w-0 items-center gap-3",
+                "rounded-lg px-3 py-2.5 text-sm",
+                "transition-colors motion-reduce:transition-none",
+
+                option.disabled
+                  ? "cursor-not-allowed opacity-50"
+                  : "cursor-pointer",
+
+                isSelected
+                  ? "bg-brand-50 font-medium text-brand-700"
+                  : isActive
+                    ? "bg-neutral-100 text-heading"
+                    : "text-heading",
+
+                isActive
+                  ? "ring-1 ring-inset ring-brand-300"
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
 
               return (
                 <div
@@ -301,46 +519,32 @@ function Dropdown({
                   aria-selected={isSelected}
                   aria-disabled={Boolean(option.disabled)}
                   onMouseEnter={() => {
-                    if (!option.disabled) setActiveIndex(index);
+                    if (!option.disabled) {
+                      setActiveValue(option.value);
+                    }
                   }}
-                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                  }}
                   onClick={() => selectOption(option)}
-                  className={`
-                    flex min-h-[44px] items-center gap-3
-                    rounded-lg px-3 py-2.5 text-sm
-                    transition-colors motion-reduce:transition-none
-                    ${
-                      option.disabled
-                        ? "cursor-not-allowed opacity-40"
-                        : "cursor-pointer"
-                    }
-                    ${
-                      isSelected
-                        ? "bg-brand-50 font-semibold text-brand-700"
-                        : isActive && !option.disabled
-                          ? "bg-neutral-100 text-heading"
-                          : "text-neutral-600"
-                    }
-                    ${
-                      isActive && !option.disabled
-                        ? "ring-1 ring-inset ring-brand-300"
-                        : ""
-                    }
-                  `}
+                  className={optionClass}
                 >
-                  {option.icon && (
-                    <span aria-hidden="true" className="shrink-0">
+                  {option.icon != null && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex shrink-0 items-center"
+                    >
                       {option.icon}
                     </span>
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <span className="block truncate">
+                    <span className="block break-words leading-snug">
                       {option.label}
                     </span>
 
                     {option.description && (
-                      <span className="mt-1 block text-xs font-normal text-muted">
+                      <span className="mt-1 block break-words text-xs font-normal leading-relaxed text-muted">
                         {option.description}
                       </span>
                     )}
@@ -358,7 +562,7 @@ function Dropdown({
         <p
           id={`${id}-error`}
           role="alert"
-          className="mb-0 mt-1.5 text-xs text-red-600"
+          className="mb-0 mt-1.5 break-words text-xs leading-relaxed text-red-600"
         >
           {error}
         </p>
@@ -367,15 +571,16 @@ function Dropdown({
   );
 }
 
-function ChevronIcon({ open }: { open: boolean }) {
+function ChevronIcon({
+  open,
+}: {
+  open: boolean;
+}) {
   return (
     <svg
-      className={`
-        h-4 w-4 shrink-0 text-muted
-        transition-transform duration-200
-        motion-reduce:transition-none
-        ${open ? "rotate-180" : ""}
-      `}
+      className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none ${
+        open ? "rotate-180" : ""
+      }`}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -407,5 +612,10 @@ function CheckIcon() {
 }
 
 export default Dropdown;
+
 export { Dropdown };
-export type { DropdownProps, DropdownOption };
+
+export type {
+  DropdownProps,
+  DropdownOption,
+};

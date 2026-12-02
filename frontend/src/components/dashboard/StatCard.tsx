@@ -43,6 +43,20 @@ const variantStyles: Record<StatCardVariant, string> = {
   neutral: "bg-neutral-100 text-neutral-600",
 };
 
+const numberFormatter = new Intl.NumberFormat("en-IN", {
+  maximumFractionDigits: 2,
+});
+
+function formatValue(value: string | number) {
+  if (typeof value === "string") {
+    return value.trim() ? value : "—";
+  }
+
+  return Number.isFinite(value)
+    ? numberFormatter.format(value)
+    : "—";
+}
+
 function StatCard({
   title,
   value,
@@ -56,108 +70,73 @@ function StatCard({
 }: StatCardProps) {
   if (loading) {
     return (
-      <div className={className}>
+      <div
+        role="status"
+        aria-label={`Loading ${title}`}
+        className={`h-full w-full min-w-0 ${className}`}
+      >
         <StatCardSkeleton />
       </div>
     );
   }
 
-  const formattedValue =
-    typeof value === "number"
-      ? Number.isFinite(value)
-        ? new Intl.NumberFormat("en-IN", {
-            maximumFractionDigits: 2,
-          }).format(value)
-        : "—"
-      : value;
+  const formattedValue = formatValue(value);
 
   return (
     <Card
       padding="lg"
       hoverable={Boolean(onClick)}
-      className={`
-        relative h-full overflow-hidden
-        ${onClick ? "cursor-pointer" : ""}
-        ${className}
-      `}
+      className={`relative h-full w-full min-w-0 ${
+        onClick ? "cursor-pointer" : ""
+      } ${className}`}
     >
-      {/* KPI header */}
-      <div className="flex items-start justify-between gap-3">
-        <div
-          className={`
-            flex h-12 w-12 shrink-0
-            items-center justify-center rounded-xl
-            ${variantStyles[variant]}
-          `}
-          aria-hidden="true"
-        >
-          {icon ?? <ActivityIcon />}
+      <div className="flex h-full min-w-0 flex-col">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div
+            aria-hidden="true"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 ${
+              variantStyles[variant] ?? variantStyles.brand
+            }`}
+          >
+            {icon ?? <ActivityIcon />}
+          </div>
+
+          {trend && <TrendIndicator trend={trend} />}
         </div>
 
-        {trend && <TrendIndicator trend={trend} />}
-      </div>
+        <div className="mt-4 min-w-0 sm:mt-5">
+          <p className="m-0 break-words text-xs font-medium leading-relaxed text-muted sm:text-sm">
+            {title}
+          </p>
 
-      {/* KPI title and value */}
-      <div className="mt-5">
-        <p
-          className="
-            m-0 text-sm font-medium
-            leading-relaxed text-muted
-          "
-        >
-          {title}
-        </p>
-
-        <p
-          className="
-            mb-0 mt-2 break-words
-            text-3xl font-bold tracking-tight
-            tabular-nums text-heading sm:text-4xl
-          "
-        >
-          {formattedValue}
-        </p>
-      </div>
-
-      {/* Supporting information */}
-      {(description || trend?.label) && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {description && (
-            <span className="text-xs leading-relaxed text-muted">
-              {description}
-            </span>
-          )}
-
-          {description && trend?.label && (
-            <span
-              aria-hidden="true"
-              className="h-1 w-1 rounded-full bg-neutral-300"
-            />
-          )}
-
-          {trend?.label && (
-            <span className="text-xs text-muted">
-              {trend.label}
-            </span>
-          )}
+          <p className="mb-0 mt-2 break-words text-2xl font-semibold leading-tight tracking-tight tabular-nums text-heading sm:text-3xl xl:text-4xl">
+            {formattedValue}
+          </p>
         </div>
-      )}
 
-      {/* Make interactive cards keyboard accessible. */}
+        {(description || trend?.label) && (
+          <div className="mt-auto pt-3 sm:pt-4">
+            {description && (
+              <p className="m-0 break-words text-xs leading-relaxed text-muted">
+                {description}
+              </p>
+            )}
+
+            {trend?.label && (
+              <p className="mb-0 mt-1 break-words text-xs leading-relaxed text-muted">
+                {trend.label}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
       {onClick && (
         <button
           type="button"
           aria-label={`View ${title} details`}
           onClick={onClick}
-          className="
-            absolute inset-0 z-10 w-full
-            cursor-pointer rounded-card
-            border-0 bg-transparent p-0
-            focus-visible:outline
-            focus-visible:outline-2
-            focus-visible:-outline-offset-2
-            focus-visible:outline-brand-500
-          "
+          className="absolute inset-0 z-10 cursor-pointer rounded-card border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500"
         />
       )}
     </Card>
@@ -165,10 +144,22 @@ function StatCard({
 }
 
 function TrendIndicator({ trend }: { trend: StatTrend }) {
-  const isStable = trend.direction === "stable";
+  if (
+    typeof trend.value === "number" &&
+    !Number.isFinite(trend.value)
+  ) {
+    return null;
+  }
 
-  const isPositive =
-    trend.positive ?? trend.direction === "up";
+  if (
+    typeof trend.value === "string" &&
+    !trend.value.trim()
+  ) {
+    return null;
+  }
+
+  const isStable = trend.direction === "stable";
+  const isPositive = trend.positive ?? trend.direction === "up";
 
   const color = isStable
     ? "bg-neutral-100 text-neutral-600"
@@ -178,7 +169,7 @@ function TrendIndicator({ trend }: { trend: StatTrend }) {
 
   const trendValue =
     typeof trend.value === "number"
-      ? `${Math.abs(trend.value)}%`
+      ? `${numberFormatter.format(Math.abs(trend.value))}%`
       : trend.value;
 
   const directionLabel = {
@@ -190,15 +181,13 @@ function TrendIndicator({ trend }: { trend: StatTrend }) {
   return (
     <span
       aria-label={`${directionLabel}: ${trendValue}`}
-      className={`
-        inline-flex shrink-0 items-center
-        gap-1 rounded-full px-2.5 py-1
-        text-xs font-semibold tabular-nums
-        ${color}
-      `}
+      className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium tabular-nums sm:px-2.5 ${color}`}
     >
       <TrendIcon direction={trend.direction} />
-      {trendValue}
+
+      <span className="min-w-0 break-words">
+        {trendValue}
+      </span>
     </span>
   );
 }
@@ -216,7 +205,7 @@ function TrendIcon({
 
   return (
     <svg
-      className="h-3.5 w-3.5"
+      className="h-3.5 w-3.5 shrink-0"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -233,7 +222,7 @@ function TrendIcon({
 function ActivityIcon() {
   return (
     <svg
-      className="h-6 w-6"
+      className="h-5 w-5 shrink-0 sm:h-6 sm:w-6"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

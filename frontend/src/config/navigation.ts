@@ -3,9 +3,16 @@
 export type NavigationIcon =
   | "dashboard"
   | "floor"
+  | "spatial"
   | "waiter"
+  | "queue"
+  | "notifications"
   | "analytics"
-  | "settings";
+  | "team"
+  | "settings"
+  | "profile"
+  | "activity"
+  | "security";
 
 export interface NavigationItem {
   id: string;
@@ -46,7 +53,7 @@ export const navigationGroups: NavigationGroup[] = [
         id: "spatial",
         label: "Spatial Intelligence",
         path: "/spatial",
-        icon: "floor",
+        icon: "spatial",
         roles: ["manager"],
       },
       {
@@ -60,18 +67,19 @@ export const navigationGroups: NavigationGroup[] = [
         id: "queue",
         label: "Waiting Queue",
         path: "/queue",
-        icon: "dashboard",
+        icon: "queue",
         roles: ["manager"],
       },
       {
         id: "notifications",
         label: "Notifications",
         path: "/notifications",
-        icon: "dashboard",
+        icon: "notifications",
         roles: ["manager"],
       },
     ],
   },
+
   {
     id: "management",
     title: "Management",
@@ -87,7 +95,7 @@ export const navigationGroups: NavigationGroup[] = [
         id: "team",
         label: "Team Management",
         path: "/team",
-        icon: "waiter",
+        icon: "team",
         roles: ["manager"],
       },
       {
@@ -99,6 +107,7 @@ export const navigationGroups: NavigationGroup[] = [
       },
     ],
   },
+
   {
     id: "account",
     title: "Account",
@@ -107,21 +116,21 @@ export const navigationGroups: NavigationGroup[] = [
         id: "profile",
         label: "My Profile",
         path: "/profile",
-        icon: "settings",
+        icon: "profile",
         roles: ["manager", "waiter"],
       },
       {
         id: "account-activity",
         label: "Account Activity",
         path: "/account/activity",
-        icon: "dashboard",
+        icon: "activity",
         roles: ["manager", "waiter"],
       },
       {
         id: "account-security",
         label: "Security",
         path: "/account/security",
-        icon: "settings",
+        icon: "security",
         roles: ["manager", "waiter"],
       },
     ],
@@ -129,6 +138,14 @@ export const navigationGroups: NavigationGroup[] = [
 ];
 
 export const NAVIGATION_GROUPS = navigationGroups;
+
+function normalizePath(pathname: string): string {
+  const path = pathname
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, "");
+
+  return path || "/";
+}
 
 export function getNavigationGroups(
   role?: UserRole | null
@@ -172,19 +189,33 @@ export function getNavigationItem(
   pathname: string,
   role?: UserRole | null
 ): NavigationItem | undefined {
-  const currentPath =
-    pathname.replace(/\/+$/, "") || "/";
+  const currentPath = normalizePath(pathname);
 
-  return getNavigationItems(role).find((item) => {
-    if (item.exact || item.path === "/") {
-      return currentPath === item.path;
-    }
+  const items = getNavigationItems(role);
 
-    return (
-      currentPath === item.path ||
-      currentPath.startsWith(`${item.path}/`)
-    );
-  });
+  const exactMatch = items.find(
+    (item) => normalizePath(item.path) === currentPath
+  );
+
+  if (exactMatch) {
+    return exactMatch;
+  }
+
+  // Prefer the most specific route when nested paths overlap.
+  return items
+    .filter((item) => {
+      const itemPath = normalizePath(item.path);
+
+      if (item.exact || itemPath === "/") {
+        return false;
+      }
+
+      return currentPath.startsWith(`${itemPath}/`);
+    })
+    .sort(
+      (first, second) =>
+        second.path.length - first.path.length
+    )[0];
 }
 
 export default navigationGroups;

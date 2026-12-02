@@ -18,43 +18,27 @@ function PasswordStrength({
   if (!password) return null;
 
   const requirements = [
-    {
-      label: "At least 8 characters",
-      met: password.length >= 8,
-    },
-    {
-      label: "One uppercase letter",
-      met: /[A-Z]/.test(password),
-    },
-    {
-      label: "One lowercase letter",
-      met: /[a-z]/.test(password),
-    },
-    {
-      label: "One number",
-      met: /[0-9]/.test(password),
-    },
+    { label: "At least 8 characters", met: password.length >= 8 },
+    { label: "One uppercase letter", met: /[A-Z]/.test(password) },
+    { label: "One lowercase letter", met: /[a-z]/.test(password) },
+    { label: "One number", met: /\d/.test(password) },
     {
       label: "One special character",
       met: /[^a-zA-Z0-9\s]/.test(password),
     },
   ];
 
-  const metCount = requirements.filter(
-    (requirement) => requirement.met
-  ).length;
+  const metCount = requirements.filter(({ met }) => met).length;
 
-  // Short passwords should never receive a strong rating.
+  // Short passwords cannot receive a strong rating.
   const score =
-    password.length < 8
-      ? Math.min(metCount, 2)
-      : metCount;
+    password.length < 8 ? Math.min(metCount, 2) : metCount;
 
   const strength = strengthLevels[Math.max(0, score - 1)];
 
   return (
-    <div className={`flex flex-col gap-3 ${className}`}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={`flex w-full min-w-0 flex-col gap-3 ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="text-xs font-medium text-muted">
           Password strength
         </span>
@@ -74,29 +58,26 @@ function PasswordStrength({
         aria-valuemax={5}
         aria-valuenow={score}
         aria-valuetext={strength.label}
-        className="grid grid-cols-5 gap-1.5"
+        className="grid w-full grid-cols-5 gap-1 sm:gap-1.5"
       >
         {strengthLevels.map((level, index) => (
           <span
             key={level.label}
-            className={`
-              h-1.5 rounded-full
-              transition-colors duration-200
-              motion-reduce:transition-none
-              ${index < score ? strength.bar : "bg-neutral-200"}
-            `}
+            aria-hidden="true"
+            className={`h-1.5 rounded-full transition-colors duration-200 motion-reduce:transition-none ${
+              index < score ? strength.bar : "bg-neutral-200"
+            }`}
           />
         ))}
       </div>
 
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 sm:gap-2">
         {requirements.map(({ label, met }) => (
           <li
             key={label}
-            className={`
-              flex items-center gap-2 text-xs leading-relaxed
-              ${met ? "text-green-700" : "text-muted"}
-            `}
+            className={`flex items-start gap-2 text-xs leading-relaxed ${
+              met ? "text-green-700" : "text-muted"
+            }`}
           >
             <span
               aria-hidden="true"
@@ -104,8 +85,7 @@ function PasswordStrength({
             >
               {met ? (
                 <svg
-                  width="15"
-                  height="15"
+                  className="h-3.5 w-3.5"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -116,14 +96,15 @@ function PasswordStrength({
                   <path d="m5 12 4 4L19 6" />
                 </svg>
               ) : (
-                <span className="h-2 w-2 rounded-full border border-solid border-neutral-400" />
+                <span className="h-2 w-2 rounded-full border border-neutral-400" />
               )}
             </span>
 
-            {label}
-
-            <span className="sr-only">
-              {met ? " — Met" : " — Not met"}
+            <span className="min-w-0 break-words">
+              {label}
+              <span className="sr-only">
+                {met ? " — Met" : " — Not met"}
+              </span>
             </span>
           </li>
         ))}

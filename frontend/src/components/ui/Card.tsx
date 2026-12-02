@@ -1,10 +1,11 @@
-﻿import { forwardRef } from "react";
-import type {
-  HTMLAttributes,
-  ReactNode,
+﻿import {
+  forwardRef,
+  type HTMLAttributes,
+  type ReactNode,
 } from "react";
 
 type CardVariant = "default" | "outline" | "elevated" | "flat";
+
 type CardPadding = "none" | "sm" | "md" | "lg";
 
 interface CardProps extends HTMLAttributes<HTMLDivElement> {
@@ -32,7 +33,7 @@ const paddingStyles: Record<CardPadding, string> = {
   none: "p-0",
   sm: "p-3 sm:p-4",
   md: "p-4 sm:p-5",
-  lg: "p-5 sm:p-6",
+  lg: "p-4 sm:p-6",
 };
 
 const Card = forwardRef<HTMLDivElement, CardProps>(
@@ -47,23 +48,24 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
     },
     ref
   ) {
+    const cardClasses = [
+      "min-w-0 max-w-full rounded-card border border-solid",
+      "text-heading",
+      variantStyles[variant] ?? variantStyles.default,
+      paddingStyles[padding] ?? paddingStyles.md,
+      hoverable
+        ? "transition-shadow duration-200 hover:shadow-panel motion-reduce:transition-none"
+        : "",
+      className,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
     return (
       <div
-        ref={ref}
-        className={`
-          min-w-0 rounded-card border border-solid
-          text-heading transition-all duration-200
-          motion-reduce:transition-none
-          ${variantStyles[variant]}
-          ${paddingStyles[padding]}
-          ${
-            hoverable
-              ? "hover:-translate-y-0.5 hover:shadow-panel motion-reduce:hover:translate-y-0"
-              : ""
-          }
-          ${className}
-        `}
         {...props}
+        ref={ref}
+        className={cardClasses}
       >
         {children}
       </div>
@@ -80,43 +82,49 @@ function CardHeader({
   className = "",
   ...props
 }: CardHeaderProps) {
+  const hasHeading =
+    title != null ||
+    description != null ||
+    children != null;
+
   return (
     <div
-      className={`mb-5 flex items-start justify-between gap-3 ${className}`}
       {...props}
+      className={`mb-4 flex min-w-0 flex-wrap items-start justify-between gap-3 sm:mb-5 ${className}`}
     >
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        {icon && (
-          <div
-            className="
-              flex h-11 w-11 shrink-0 items-center
-              justify-center rounded-xl
-              bg-brand-50 text-brand-600
-            "
-          >
-            {icon}
-          </div>
-        )}
-
-        <div className="min-w-0 flex-1">
-          {title && (
-            <h2 className="m-0 break-words text-base font-semibold text-heading">
-              {title}
-            </h2>
+      {(hasHeading || icon != null) && (
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
+          {icon != null && (
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 sm:h-11 sm:w-11"
+            >
+              {icon}
+            </div>
           )}
 
-          {description && (
-            <p className="mb-0 mt-1 text-xs leading-relaxed text-muted">
-              {description}
-            </p>
-          )}
+          {hasHeading && (
+            <div className="min-w-0 flex-1">
+              {title != null && (
+                <h2 className="m-0 break-words text-sm font-semibold leading-snug text-heading sm:text-base">
+                  {title}
+                </h2>
+              )}
 
-          {children}
+              {description != null && (
+                <div className="mb-0 mt-1 break-words text-xs leading-relaxed text-muted sm:text-sm">
+                  {description}
+                </div>
+              )}
+
+              {children}
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
-      {action && (
-        <div className="shrink-0">
+      {action != null && (
+        <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">
           {action}
         </div>
       )}
@@ -131,8 +139,8 @@ function CardContent({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`min-w-0 ${className}`}
       {...props}
+      className={`w-full min-w-0 max-w-full ${className}`}
     >
       {children}
     </div>
@@ -146,19 +154,15 @@ function CardFooter({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`
-        mt-5 flex flex-wrap items-center
-        justify-between gap-3
-        border-0 border-t border-solid
-        border-neutral-200 pt-4
-        ${className}
-      `}
       {...props}
+      className={`mt-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-solid border-neutral-200 pt-3 sm:mt-5 sm:pt-4 ${className}`}
     >
       {children}
     </div>
   );
 }
+
+Card.displayName = "Card";
 
 export default Card;
 

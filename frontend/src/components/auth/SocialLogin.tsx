@@ -14,56 +14,65 @@ function SocialLogin({
   disabled = false,
 }: SocialLoginProps) {
   const isDisabled = loading || disabled;
-  const googleAvailable = Boolean(onGoogleLogin);
-  const appleAvailable = Boolean(onAppleLogin);
+  const hasGoogle = Boolean(onGoogleLogin);
+  const hasApple = Boolean(onAppleLogin);
+
+  if (!hasGoogle && !hasApple) return null;
+
+  const hasMultipleProviders = hasGoogle && hasApple;
 
   return (
-    <div className="mt-6 flex flex-col gap-4">
+    <div className="mt-5 flex w-full min-w-0 flex-col gap-4 sm:mt-6">
       <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-neutral-200" />
+        <span
+          className="h-px flex-1 bg-neutral-200"
+          aria-hidden="true"
+        />
 
-        <span className="whitespace-nowrap text-xs text-muted">
+        <span className="shrink-0 text-xs text-muted">
           Or continue with
         </span>
 
-        <span className="h-px flex-1 bg-neutral-200" />
+        <span
+          className="h-px flex-1 bg-neutral-200"
+          aria-hidden="true"
+        />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          fullWidth
-          disabled={isDisabled || !googleAvailable}
-          onClick={onGoogleLogin}
-          leftIcon={<GoogleIcon />}
-        >
-          Google
-        </Button>
+      <div
+        className={`grid w-full grid-cols-1 gap-3 ${
+          hasMultipleProviders ? "sm:grid-cols-2" : ""
+        }`}
+        aria-busy={loading}
+      >
+        {hasGoogle && (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            fullWidth
+            disabled={isDisabled}
+            onClick={onGoogleLogin}
+            leftIcon={<GoogleIcon />}
+          >
+            {hasMultipleProviders ? "Google" : "Continue with Google"}
+          </Button>
+        )}
 
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          fullWidth
-          disabled={isDisabled || !appleAvailable}
-          onClick={onAppleLogin}
-          leftIcon={<AppleIcon />}
-        >
-          Apple
-        </Button>
+        {hasApple && (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            fullWidth
+            disabled={isDisabled}
+            onClick={onAppleLogin}
+            leftIcon={<AppleIcon />}
+          >
+            {hasMultipleProviders ? "Apple" : "Continue with Apple"}
+          </Button>
+        )}
       </div>
-
-      {(!googleAvailable || !appleAvailable) && (
-        <p className="m-0 text-center text-xs leading-relaxed text-muted">
-          {googleAvailable
-            ? "Apple sign-in is not available yet."
-            : appleAvailable
-              ? "Google sign-in is not available yet."
-              : "Social sign-in is not available yet."}
-        </p>
-      )}
     </div>
   );
 }

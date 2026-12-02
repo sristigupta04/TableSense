@@ -1,7 +1,9 @@
-﻿import { useLocation } from "react-router-dom";
+﻿import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../../hooks/useAuth";
 import { getNavigationGroups } from "../../config/navigation";
+import ConfirmDialog from "../common/ConfirmDialog";
 
 interface NavbarProps {
   notificationCount?: number;
@@ -18,8 +20,12 @@ function Navbar({
   onProfileClick,
   className = "",
 }: NavbarProps) {
-  const { user } = useAuth();
+  const { user, logout, authEnabled } = useAuth();
+
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   if (!user) return null;
 
@@ -44,147 +50,122 @@ function Navbar({
     year: "numeric",
   }).format(new Date());
 
+  async function handleLogout() {
+    await logout();
+
+    setConfirmLogout(false);
+
+    navigate("/login", {
+      replace: true,
+    });
+  }
+
   return (
     <header
       className={`
         sticky top-0 z-30 flex min-h-[76px]
-        items-center justify-between gap-4
+        items-center justify-between gap-2
         border-0 border-b border-solid border-neutral-200
         bg-white/95 px-4 backdrop-blur-md
-        sm:px-6 lg:px-8
+        sm:gap-4 sm:px-6 lg:px-8
         ${className}
       `}
     >
-      {/* Page heading and mobile navigation */}
+
+      {/* Page title and mobile menu */}
+
       <div className="flex min-w-0 items-center gap-3">
+
         {onMenuClick && (
           <button
             type="button"
             aria-label="Open navigation menu"
             onClick={onMenuClick}
-            className="
-              flex h-10 w-10 shrink-0 cursor-pointer
-              items-center justify-center rounded-xl
-              border border-solid border-neutral-200
-              bg-white text-heading hover:bg-surface
-              lg:hidden
-            "
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-neutral-200 bg-white text-heading hover:bg-surface lg:hidden"
           >
             <MenuIcon />
           </button>
         )}
 
         <div className="min-w-0">
+
           <p className="mb-1 mt-0 hidden text-xs text-muted sm:block">
             Restaurant workspace
           </p>
 
-          <h1
-            className="
-              m-0 truncate text-lg font-bold
-              tracking-tight text-heading sm:text-xl
-            "
-          >
+          <h1 className="m-0 truncate text-lg font-bold tracking-tight text-heading sm:text-xl">
             {pageTitle}
           </h1>
+
         </div>
+
       </div>
 
+
       {/* Navbar actions */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-        <div
-          className="
-            hidden items-center gap-2 rounded-xl
-            bg-surface px-3 py-2.5
-            text-xs font-medium text-neutral-600
-            xl:flex
-          "
-        >
+
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+
+        {/* Current date */}
+
+        <div className="hidden items-center gap-2 rounded-xl bg-surface px-3 py-2.5 text-xs font-medium text-neutral-600 xl:flex">
+
           <CalendarIcon />
+
           <span>{formattedDate}</span>
+
         </div>
 
+
         {/* Notifications */}
+
         <button
           type="button"
-          aria-label={`Notifications, ${unreadCount} unread`}
           title="Notifications"
-          disabled={!onNotificationsClick}
+          aria-label={`Notifications, ${unreadCount} unread`}
           onClick={onNotificationsClick}
-          className="
-            relative flex h-11 w-11 cursor-pointer
-            items-center justify-center rounded-xl
-            border border-solid border-neutral-200
-            bg-white text-neutral-600
-            transition-colors hover:bg-brand-50
-            hover:text-brand-700
-            disabled:cursor-not-allowed
-            disabled:opacity-50
-            motion-reduce:transition-none
-          "
+          disabled={!onNotificationsClick}
+          className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-neutral-200 bg-white text-neutral-600 transition hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
         >
+
           <BellIcon />
 
           {unreadCount > 0 && (
-            <span
-              aria-hidden="true"
-              className="
-                absolute -right-1 -top-1
-                flex h-5 min-w-[20px] items-center
-                justify-center rounded-full
-                border-2 border-solid border-white
-                bg-red-600 px-1 text-[10px]
-                font-semibold text-white
-              "
-            >
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-white bg-red-600 px-1 text-[10px] font-semibold text-white">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
+
         </button>
 
-        <div
-          aria-hidden="true"
-          className="hidden h-8 w-px bg-neutral-200 sm:block"
-        />
+        <div className="hidden h-8 w-px bg-neutral-200 sm:block" />
+
 
         {/* User profile */}
+
         <button
           type="button"
-          aria-label={`Open profile for ${user.username}`}
           title="User profile"
-          disabled={!onProfileClick}
+          aria-label={`Open profile for ${user.username}`}
           onClick={onProfileClick}
-          className="
-            flex cursor-pointer items-center gap-3
-            rounded-xl border-0 bg-transparent
-            p-1.5 text-left transition-colors
-            hover:bg-surface disabled:cursor-default
-            motion-reduce:transition-none
-          "
+          disabled={!onProfileClick}
+          className="flex items-center gap-3 rounded-xl border-0 bg-transparent p-1.5 text-left transition hover:bg-surface"
         >
-          <span
-            className="
-              flex h-10 w-10 shrink-0 items-center
-              justify-center rounded-full bg-brand-100
-              text-sm font-bold uppercase text-brand-700
-            "
-          >
+
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-bold uppercase text-brand-700">
             {user.username.charAt(0) || "U"}
           </span>
 
           <span className="hidden min-w-0 sm:block">
-            <span
-              className="
-                block max-w-[140px] truncate
-                text-sm font-semibold text-heading
-              "
-            >
+
+            <span className="block max-w-[140px] truncate text-sm font-semibold text-heading">
               {user.username}
             </span>
 
             <span className="mt-1 block text-xs capitalize text-muted">
               {user.role}
             </span>
+
           </span>
 
           {onProfileClick && (
@@ -192,11 +173,83 @@ function Navbar({
               <ChevronIcon />
             </span>
           )}
+
         </button>
+
+
+        {/* Logout for manager and waiter */}
+
+        <button
+          type="button"
+          title={
+            authEnabled
+              ? "Logout"
+              : "Enable backend authentication first"
+          }
+          aria-label="Logout"
+          disabled={!authEnabled}
+          onClick={() => setConfirmLogout(true)}
+          className="
+            !m-0 !flex !h-10 shrink-0
+            items-center justify-center gap-2
+            !rounded-xl !border !border-solid
+            !border-red-200 !bg-white
+            !px-3 !py-0
+            text-sm font-semibold !text-red-600
+            !shadow-none transition
+            hover:!bg-red-50
+            disabled:cursor-not-allowed
+            disabled:opacity-50
+          "
+        >
+
+          <LogoutIcon />
+
+          <span className="hidden sm:inline">
+            Logout
+          </span>
+
+        </button>
+
       </div>
+
+
+      {/* Logout confirmation */}
+
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Logout from TableSense?"
+        message="Your current session will end. You can sign in again whenever you need to."
+        confirmText="Logout"
+        cancelText="Cancel"
+        variant="danger"
+        onConfirm={handleLogout}
+        onCancel={() => setConfirmLogout(false)}
+      />
+
     </header>
   );
 }
+
+
+function LogoutIcon() {
+  return (
+    <svg
+      className="h-5 w-5 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <path d="m16 17 5-5-5-5M21 12H9" />
+    </svg>
+  );
+}
+
 
 function MenuIcon() {
   return (
@@ -205,7 +258,7 @@ function MenuIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth={1.8}
       strokeLinecap="round"
       aria-hidden="true"
     >
@@ -214,6 +267,7 @@ function MenuIcon() {
   );
 }
 
+
 function BellIcon() {
   return (
     <svg
@@ -221,7 +275,7 @@ function BellIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -232,6 +286,7 @@ function BellIcon() {
   );
 }
 
+
 function CalendarIcon() {
   return (
     <svg
@@ -239,7 +294,7 @@ function CalendarIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -250,6 +305,7 @@ function CalendarIcon() {
   );
 }
 
+
 function ChevronIcon() {
   return (
     <svg
@@ -257,7 +313,7 @@ function ChevronIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

@@ -6,49 +6,22 @@
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 
-import type {
-  ReactNode,
-  ErrorInfo,
-} from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import { OrbitControls, ContactShadows } from "@react-three/drei";
 
-import {
-  Canvas,
-  useThree,
-} from "@react-three/fiber";
-
-import {
-  OrbitControls,
-  ContactShadows,
-} from "@react-three/drei";
-
-import {
-  Vector3 as ThreeVector3,
-} from "three";
-
-import type {
-  OrbitControls as OrbitControlsImpl,
-} from "three-stdlib";
+import { Vector3 as ThreeVector3 } from "three";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 
 import RestaurantModel from "./RestaurantModel";
-
-import Table3D, {
-  getTableDimensions,
-} from "./Table3D";
-
-import {
-  TableChairs,
-} from "./Chair3D";
-
+import Table3D, { getTableDimensions } from "./Table3D";
+import { TableChairs } from "./Chair3D";
 import TableLabel from "./TableLabel";
-
 import SceneLoader from "./SceneLoader";
 
-import {
-  STATE_COLOR,
-  STATE_LABEL,
-} from "../../types";
+import { STATE_COLOR, STATE_LABEL } from "../../types";
 
 import type {
   TState,
@@ -60,71 +33,35 @@ import type {
   RestaurantZone,
 } from "../../types/table.types";
 
+export type CameraView = "perspective" | "top" | "front";
 
-// Shared scene types.
-// Preserve the exports used by Table3D and RestaurantModel.
-
-export type CameraView =
-  | "perspective"
-  | "top"
-  | "front";
-
-export type Vector3 = [
-  number,
-  number,
-  number,
-];
+export type Vector3 = [number, number, number];
 
 export interface SceneDimensions {
   width: number;
-
   depth: number;
-
   scale: number;
 }
 
-
-// Restaurant scene configuration.
-
 export interface RestaurantSceneProps {
   tables: FloorTable[];
-
   zones?: RestaurantZone[];
-
   width?: number;
-
   height?: number;
-
   entrance?: LayoutPoint | null;
-
   loading?: boolean;
-
   connected?: boolean;
-
   selectedTableId?: string | null;
-
-  onTableSelect?: (
-    table: FloorTable
-  ) => void;
-
+  onTableSelect?: (table: FloorTable) => void;
   onFallback?: () => void;
-
   showLabels?: boolean;
-
   showChairs?: boolean;
-
   showAIIndicators?: boolean;
-
   showShadows?: boolean;
-
   className?: string;
 }
 
-
-// Scene configuration.
-
 const WORLD_SIZE = 20;
-
 const EMPTY_ZONES: RestaurantZone[] = [];
 
 const TABLE_STATES: TState[] = [
@@ -136,93 +73,79 @@ const TABLE_STATES: TState[] = [
   "NEEDS_CLEARING",
 ];
 
+const CAMERA_VIEWS: {
+  value: CameraView;
+  label: string;
+}[] = [
+  { value: "perspective", label: "Perspective" },
+  { value: "top", label: "Top view" },
+  { value: "front", label: "Front view" },
+];
 
-// Convert original backend layout dimensions
-// into proportional Three.js world dimensions.
+function isPositiveNumber(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value > 0
+  );
+}
 
 export function getSceneDimensions(
   width: number,
   height: number
 ): SceneDimensions {
   if (
-    !Number.isFinite(width) ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
+    !isPositiveNumber(width) ||
+    !isPositiveNumber(height)
   ) {
-    throw new Error(
-      "Invalid restaurant layout dimensions."
-    );
+    throw new Error("Invalid restaurant layout dimensions.");
   }
 
-  const scale =
-    WORLD_SIZE / Math.max(width, height);
+  const scale = WORLD_SIZE / Math.max(width, height);
 
   return {
     width: width * scale,
-
     depth: height * scale,
-
     scale,
   };
 }
 
-
-// Shared coordinate conversion.
-//
-// Backend X becomes Three.js X.
-// Backend Y becomes Three.js Z.
-
+// Convert layout coordinates into centered Three.js coordinates.
 export function toWorldPosition(
   x: number,
   y: number,
   dimensions: SceneDimensions
 ): Vector3 {
   return [
-    x * dimensions.scale -
-      dimensions.width / 2,
-
+    x * dimensions.scale - dimensions.width / 2,
     0,
-
-    y * dimensions.scale -
-      dimensions.depth / 2,
+    y * dimensions.scale - dimensions.depth / 2,
   ];
 }
-
-
-// Validate the original layout coordinates.
 
 function isValidPoint(
   point: LayoutPoint,
   width: number,
   height: number
-): boolean {
+) {
   return (
     Number.isFinite(point.x) &&
     Number.isFinite(point.y) &&
-
     point.x >= 0 &&
     point.y >= 0 &&
-
     point.x <= width &&
     point.y <= height
   );
 }
 
+function supportsWebGL() {
+  if (typeof document === "undefined") return false;
 
-// Browser WebGL capability check.
-
-function supportsWebGL(): boolean {
   try {
-    const canvas =
-      document.createElement("canvas");
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("webgl2");
 
-    const context =
-      canvas.getContext("webgl2");
-
-    if (!context) {
-      return false;
-    }
+    if (!context) return false;
 
     context
       .getExtension("WEBGL_lose_context")
@@ -234,13 +157,8 @@ function supportsWebGL(): boolean {
   }
 }
 
-
-// Scene error boundary.
-// A rendering failure must not crash the dashboard.
-
 interface SceneErrorBoundaryProps {
   children: ReactNode;
-
   onError: () => void;
 }
 
@@ -256,43 +174,60 @@ class SceneErrorBoundary extends Component<
     failed: false,
   };
 
-  static getDerivedStateFromError():
-    SceneErrorBoundaryState {
-    return {
-      failed: true,
-    };
+  static getDerivedStateFromError(): SceneErrorBoundaryState {
+    return { failed: true };
   }
 
-  componentDidCatch(
-    error: Error,
-    info: ErrorInfo
-  ) {
-    console.error(
-      "TableSense 3D rendering error:",
-      error,
-      info
-    );
-
+  componentDidCatch() {
     this.props.onError();
   }
 
   render() {
-    if (this.state.failed) {
-      return null;
-    }
-
-    return this.props.children;
+    return this.state.failed
+      ? null
+      : this.props.children;
   }
 }
 
+function ContextMonitor({
+  onError,
+}: {
+  onError: () => void;
+}) {
+  const { gl } = useThree();
+  const onErrorRef = useRef(onError);
 
-// Camera management.
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+
+    function handleContextLost(event: Event) {
+      event.preventDefault();
+      onErrorRef.current();
+    }
+
+    canvas.addEventListener(
+      "webglcontextlost",
+      handleContextLost
+    );
+
+    return () => {
+      canvas.removeEventListener(
+        "webglcontextlost",
+        handleContextLost
+      );
+    };
+  }, [gl]);
+
+  return null;
+}
 
 interface SceneCameraProps {
   dimensions: SceneDimensions;
-
   view: CameraView;
-
   resetKey: number;
 }
 
@@ -301,31 +236,35 @@ function SceneCamera({
   view,
   resetKey,
 }: SceneCameraProps) {
-  const controls =
-    useRef<OrbitControlsImpl | null>(
-      null
-    );
+  const controls = useRef<OrbitControlsImpl | null>(null);
 
-  const {
-    camera,
-    invalidate,
-  } = useThree();
+  const { camera, invalidate, size } = useThree();
 
   const sceneSize = Math.max(
     dimensions.width,
     dimensions.depth
   );
 
-
   useEffect(() => {
-    const target =
-      new ThreeVector3(0, 0, 0);
+    const target = new ThreeVector3(0, 0, 0);
+
+    const aspect =
+      size.height > 0
+        ? size.width / size.height
+        : 1;
+
+    const fit = Math.max(
+      1,
+      1 / Math.max(aspect, 0.1)
+    );
+
+    const distance = sceneSize * fit;
 
     switch (view) {
       case "top":
         camera.position.set(
           0,
-          sceneSize * 1.5,
+          distance * 1.5,
           0.01
         );
         break;
@@ -333,461 +272,285 @@ function SceneCamera({
       case "front":
         camera.position.set(
           0,
-          sceneSize * 0.55,
-          sceneSize * 1.35
+          distance * 0.55,
+          distance * 1.35
         );
         break;
 
       default:
         camera.position.set(
-          sceneSize * 0.85,
-          sceneSize * 0.9,
-          sceneSize * 1.05
+          distance * 0.85,
+          distance * 0.9,
+          distance * 1.05
         );
         break;
     }
 
     camera.up.set(0, 1, 0);
-
     camera.lookAt(target);
-
     camera.zoom = 1;
 
     camera.updateProjectionMatrix();
 
     if (controls.current) {
-      controls.current.target.copy(
-        target
-      );
-
+      controls.current.target.copy(target);
       controls.current.update();
     }
 
     invalidate();
   }, [
     camera,
+    sceneSize,
     dimensions.width,
     dimensions.depth,
-    sceneSize,
+    size.width,
+    size.height,
     view,
     resetKey,
     invalidate,
   ]);
 
-
   return (
     <OrbitControls
       ref={controls}
-
       makeDefault
-
       enableDamping
-
       dampingFactor={0.08}
-
       enableRotate={view !== "top"}
-
       enablePan
-
       enableZoom
-
       minDistance={3}
-
-      maxDistance={sceneSize * 3}
-
+      maxDistance={sceneSize * 8}
       minZoom={0.5}
-
       maxZoom={3}
-
       minPolarAngle={0}
-
       maxPolarAngle={Math.PI / 2 - 0.05}
-
       rotateSpeed={0.65}
-
       zoomSpeed={0.85}
-
       panSpeed={0.8}
     />
   );
 }
 
-
-// Restaurant lighting.
-// Lighting has no relationship with AI detection.
-
-interface SceneLightingProps {
+const SceneLighting = memo(function SceneLighting({
+  shadows,
+}: {
   shadows: boolean;
-}
+}) {
+  return (
+    <>
+      <ambientLight intensity={0.65} />
 
-const SceneLighting = memo(
-  function SceneLighting({
-    shadows,
-  }: SceneLightingProps) {
-    return (
-      <>
-        <ambientLight
-          intensity={0.65}
-        />
+      <hemisphereLight
+        args={["#FFF7E9", "#8C8277", 1.1]}
+      />
 
-        <hemisphereLight
-          args={[
-            "#fff7e9",
-            "#8c8277",
-            1.1,
-          ]}
-        />
+      <directionalLight
+        position={[8, 16, 10]}
+        intensity={2}
+        color="#FFF3E0"
+        castShadow={shadows}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-left={-16}
+        shadow-camera-right={16}
+        shadow-camera-top={16}
+        shadow-camera-bottom={-16}
+        shadow-normalBias={0.035}
+        shadow-bias={-0.0001}
+      />
 
-        <directionalLight
-          position={[8, 16, 10]}
-
-          intensity={2}
-
-          color="#fff3e0"
-
-          castShadow={shadows}
-
-          shadow-mapSize-width={1024}
-
-          shadow-mapSize-height={1024}
-
-          shadow-camera-left={-16}
-
-          shadow-camera-right={16}
-
-          shadow-camera-top={16}
-
-          shadow-camera-bottom={-16}
-
-          shadow-normalBias={0.035}
-
-          shadow-bias={-0.0001}
-        />
-
-        <directionalLight
-          position={[-8, 7, -6]}
-
-          intensity={0.65}
-
-          color="#e2e8f0"
-        />
-      </>
-    );
-  }
-);
-
-
-// Render the actual backend entrance position.
-//
-// This marker represents the layout door coordinate.
-// It does not invent a physical doorway or camera zone.
+      <directionalLight
+        position={[-8, 7, -6]}
+        intensity={0.65}
+        color="#E2E8F0"
+      />
+    </>
+  );
+});
 
 interface EntranceMarkerProps {
   entrance: LayoutPoint;
-
   dimensions: SceneDimensions;
 }
 
-const EntranceMarker = memo(
-  function EntranceMarker({
-    entrance,
-    dimensions,
-  }: EntranceMarkerProps) {
-    const position =
-      toWorldPosition(
-        entrance.x,
-        entrance.y,
-        dimensions
-      );
+const EntranceMarker = memo(function EntranceMarker({
+  entrance,
+  dimensions,
+}: EntranceMarkerProps) {
+  const position = toWorldPosition(
+    entrance.x,
+    entrance.y,
+    dimensions
+  );
 
-    return (
-      <group
-        position={position}
-        name="restaurant-entrance"
+  return (
+    <group
+      name="restaurant-entrance"
+      position={position}
+    >
+      <mesh
+        position={[0, 0.025, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
       >
-        <mesh
-          position={[0, 0.025, 0]}
+        <ringGeometry args={[0.32, 0.43, 24]} />
 
-          rotation={[
-            -Math.PI / 2,
-            0,
-            0,
-          ]}
-        >
-          <ringGeometry
-            args={[
-              0.32,
-              0.43,
-              32,
-            ]}
-          />
+        <meshBasicMaterial color="#F36B36" />
+      </mesh>
 
-          <meshBasicMaterial
-            color="#f36b36"
-          />
-        </mesh>
+      <mesh
+        position={[0, 0.03, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <circleGeometry args={[0.3, 24]} />
 
-        <mesh
-          position={[0, 0.03, 0]}
+        <meshBasicMaterial
+          color="#F36B36"
+          transparent
+          opacity={0.2}
+          depthWrite={false}
+        />
+      </mesh>
 
-          rotation={[
-            -Math.PI / 2,
-            0,
-            0,
-          ]}
-        >
-          <circleGeometry
-            args={[0.3, 32]}
-          />
+      <mesh position={[0, 0.18, 0]}>
+        <cylinderGeometry
+          args={[0.035, 0.035, 0.3, 8]}
+        />
 
-          <meshBasicMaterial
-            color="#f36b36"
+        <meshStandardMaterial color="#F36B36" />
+      </mesh>
 
-            transparent
+      <mesh position={[0, 0.36, 0]}>
+        <sphereGeometry args={[0.08, 8, 6]} />
 
-            opacity={0.2}
-
-            depthWrite={false}
-          />
-        </mesh>
-
-        <mesh
-          position={[0, 0.18, 0]}
-        >
-          <cylinderGeometry
-            args={[
-              0.035,
-              0.035,
-              0.3,
-              8,
-            ]}
-          />
-
-          <meshStandardMaterial
-            color="#f36b36"
-          />
-        </mesh>
-
-        <mesh
-          position={[0, 0.36, 0]}
-        >
-          <sphereGeometry
-            args={[
-              0.08,
-              12,
-              8,
-            ]}
-          />
-
-          <meshBasicMaterial
-            color="#f36b36"
-          />
-        </mesh>
-      </group>
-    );
-  }
-);
-
-
-// Complete restaurant table assembly.
-//
-// Table3D handles the table itself.
-// TableChairs handles seating.
-// TableLabel handles the floating information.
-//
-// Each is rendered only once.
+        <meshBasicMaterial color="#F36B36" />
+      </mesh>
+    </group>
+  );
+});
 
 interface SceneTableProps {
   table: FloorTable;
-
   dimensions: SceneDimensions;
-
   selected: boolean;
-
   connected: boolean;
-
   showLabels: boolean;
-
   showChairs: boolean;
-
   showAIIndicators: boolean;
-
   shadows: boolean;
-
-  onSelect?: (
-    table: FloorTable
-  ) => void;
+  onSelect?: (table: FloorTable) => void;
 }
 
-const SceneTable = memo(
-  function SceneTable({
-    table,
-    dimensions,
-    selected,
-    connected,
-    showLabels,
-    showChairs,
-    showAIIndicators,
-    shadows,
-    onSelect,
-  }: SceneTableProps) {
-    const position = useMemo(() => {
-      return toWorldPosition(
+const SceneTable = memo(function SceneTable({
+  table,
+  dimensions,
+  selected,
+  connected,
+  showLabels,
+  showChairs,
+  showAIIndicators,
+  shadows,
+  onSelect,
+}: SceneTableProps) {
+  const position = useMemo(
+    () =>
+      toWorldPosition(
         table.x,
         table.y,
         dimensions
-      );
-    }, [
-      table.x,
-      table.y,
-      dimensions,
-    ]);
-
-   const tableDimensions = useMemo(() => {
-  return getTableDimensions(
-    table,
-    dimensions.scale
+      ),
+    [table.x, table.y, dimensions]
   );
-}, [table, dimensions.scale]);
-    const rotation =
-      -(
-        (table.rotation ?? 0) *
-        Math.PI
-      ) / 180;
 
+  const tableDimensions = useMemo(
+    () => getTableDimensions(table, dimensions.scale),
+    [table, dimensions.scale]
+  );
 
-    return (
-      <group
-        name={`restaurant-table-${table.id}`}
-      >
+  const rotation =
+    typeof table.rotation === "number" &&
+    Number.isFinite(table.rotation)
+      ? -(table.rotation * Math.PI) / 180
+      : 0;
 
-        {/* Table3D already applies world positioning.
-            Do not position this parent group again. */}
+  return (
+    <group name={`restaurant-table-${table.id}`}>
+      {/* Table3D handles its own world position. */}
+      <Table3D
+        table={table}
+        dimensions={dimensions}
+        selected={selected}
+        connected={connected}
+        showLabels={false}
+        showAIIndicators={false}
+        showStatusRing
+        showTableware={false}
+        shadows={shadows}
+        woodFinish="walnut"
+        onSelect={onSelect}
+      />
 
-        <Table3D
-          table={table}
-
-          dimensions={dimensions}
-
-          selected={selected}
-
-          connected={connected}
-
-          showLabels={false}
-
-          showAIIndicators={false}
-
-          showStatusRing
-
-          showTableware={false}
-
-          shadows={shadows}
-
-          woodFinish="walnut"
-
-          onSelect={onSelect}
-        />
-
-
-        {/* Chairs and labels use the same
-            world coordinates as Table3D. */}
-
+      {showChairs && (
         <group
           position={position}
-
           rotation={[0, rotation, 0]}
         >
-          {showChairs && (
-            <TableChairs
-              table={table}
-
-              dimensions={tableDimensions}
-
-              style="modern"
-
-              woodFinish="walnut"
-
-              upholsteryColor="#d8c6ad"
-
-              shadows={shadows}
-            />
-          )}
-
-          {showLabels && (
-            <TableLabel
-              table={table}
-
-              position={[
-                0,
-                tableDimensions.height + 0.45,
-                0,
-              ]}
-
-              mode="auto"
-
-              selected={selected}
-
-              connected={connected}
-
-              showGuests
-
-              showCapacity
-
-              showWaiter
-
-              showDishes
-
-              showDuration
-
-              showConfidence={
-                showAIIndicators
-              }
-
-              onSelect={
-                onSelect
-                  ? () => onSelect(table)
-                  : undefined
-              }
-            />
-          )}
+          <TableChairs
+            table={table}
+            dimensions={tableDimensions}
+            style="modern"
+            woodFinish="walnut"
+            upholsteryColor="#D8C6AD"
+            shadows={shadows}
+          />
         </group>
+      )}
 
-      </group>
-    );
-  }
-);
-
-
-// Three.js canvas content.
+      {/* Labels stay independent of furniture rotation. */}
+      {showLabels && (
+        <group position={position}>
+          <TableLabel
+            table={table}
+            position={[
+              0,
+              tableDimensions.height + 0.45,
+              0,
+            ]}
+            mode="auto"
+            selected={selected}
+            connected={connected}
+            showGuests
+            showCapacity
+            showWaiter
+            showDishes
+            showDuration
+            showConfidence={showAIIndicators}
+            onSelect={
+              onSelect
+                ? () => onSelect(table)
+                : undefined
+            }
+          />
+        </group>
+      )}
+    </group>
+  );
+});
 
 interface RestaurantWorldProps {
   tables: FloorTable[];
-
   zones: RestaurantZone[];
-
   dimensions: SceneDimensions;
-
   entrance?: LayoutPoint | null;
-
   cameraView: CameraView;
-
   resetKey: number;
-
   selectedTableId?: string | null;
-
   connected: boolean;
-
   showLabels: boolean;
-
   showChairs: boolean;
-
   showAIIndicators: boolean;
-
   shadows: boolean;
-
-  onTableSelect?: (
-    table: FloorTable
-  ) => void;
+  onTableSelect?: (table: FloorTable) => void;
 }
 
 function RestaurantWorld({
@@ -807,114 +570,64 @@ function RestaurantWorld({
 }: RestaurantWorldProps) {
   return (
     <>
-      <color
-        attach="background"
-        args={["#eae7e1"]}
-      />
+      <color attach="background" args={["#EAE7E1"]} />
 
-      <SceneLighting
-        shadows={shadows}
-      />
+      <SceneLighting shadows={shadows} />
 
       <SceneCamera
         dimensions={dimensions}
-
         view={cameraView}
-
         resetKey={resetKey}
       />
 
-
-      {/* Procedural restaurant environment.
-          No external model is required. */}
-
       <RestaurantModel
         dimensions={dimensions}
-
         zones={zones}
-
         floorMaterial="oak"
-
         showWalls
-
         showWindows
-
         showEntrance={false}
-
         showReception={false}
-
         showPlants
-
         showZones={zones.length > 0}
-
         shadows={shadows}
       />
-
-
-      {/* Actual backend entrance marker. */}
 
       {entrance && (
         <EntranceMarker
           entrance={entrance}
-
           dimensions={dimensions}
         />
       )}
 
-
-      {/* Real backend table records. */}
-
       {tables.map((table) => (
         <SceneTable
           key={table.id}
-
           table={table}
-
           dimensions={dimensions}
-
-          selected={
-            selectedTableId === table.id
-          }
-
+          selected={selectedTableId === table.id}
           connected={connected}
-
           showLabels={showLabels}
-
           showChairs={showChairs}
-
-          showAIIndicators={
-            showAIIndicators
-          }
-
+          showAIIndicators={showAIIndicators}
           shadows={shadows}
-
           onSelect={onTableSelect}
         />
       ))}
 
-
-      {/* Static ambient contact shadows.
-          Disable on low-performance devices. */}
-
       {shadows && (
         <ContactShadows
           position={[0, 0.015, 0]}
-
           opacity={0.25}
-
           scale={
             Math.max(
               dimensions.width,
               dimensions.depth
             ) + 4
           }
-
           blur={2.5}
-
           far={4}
-
-          resolution={512}
-
+          resolution={256}
           frames={1}
         />
       )}
@@ -922,59 +635,37 @@ function RestaurantWorld({
   );
 }
 
-
-// Camera control button.
-
 interface CameraButtonProps {
   active?: boolean;
-
   children: ReactNode;
-
   onClick: () => void;
 }
 
 function CameraButton({
-  active = false,
+  active,
   children,
   onClick,
 }: CameraButtonProps) {
   return (
     <button
       type="button"
-
       aria-pressed={active}
-
       onClick={onClick}
-
-      className={`
-        cursor-pointer whitespace-nowrap
-        rounded-lg border-0 px-3 py-2
-        text-xs font-medium
-        transition-colors
-
-        ${
-          active
-            ? "bg-neutral-900 text-white"
-            : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
-        }
-      `}
+      className={`inline-flex min-h-[40px] items-center justify-center rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 motion-reduce:transition-none ${
+        active
+          ? "border-brand-200 bg-brand-50 text-brand-700"
+          : "border-neutral-200 bg-white text-muted hover:bg-neutral-50 hover:text-heading"
+      }`}
     >
       {children}
     </button>
   );
 }
 
-
-// Scene display toggle.
-
 interface SceneToggleProps {
   label: string;
-
   checked: boolean;
-
-  onChange: (
-    checked: boolean
-  ) => void;
+  onChange: (checked: boolean) => void;
 }
 
 function SceneToggle({
@@ -983,86 +674,48 @@ function SceneToggle({
   onChange,
 }: SceneToggleProps) {
   return (
-    <label
-      className="
-        inline-flex cursor-pointer
-        items-center gap-2
-        text-xs font-medium
-        text-neutral-600
-      "
-    >
+    <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-muted sm:text-sm">
       <input
         type="checkbox"
-
         checked={checked}
-
-        onChange={(event) => {
-          onChange(
-            event.target.checked
-          );
-        }}
-
-        className="
-          h-4 w-4 cursor-pointer
-          accent-orange-500
-        "
+        onChange={(event) =>
+          onChange(event.target.checked)
+        }
+        className="h-4 w-4 shrink-0 cursor-pointer accent-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
       />
 
-      {label}
+      <span className="break-words">
+        {label}
+      </span>
     </label>
   );
-}
-
-
-// Main restaurant scene.
-
-export function RestaurantScene({
+}export function RestaurantScene({
   tables,
-
   zones = EMPTY_ZONES,
-
   width,
-
   height,
-
   entrance = null,
-
   loading = false,
-
   connected = false,
-
   selectedTableId = null,
-
   onTableSelect,
-
   onFallback,
-
   showLabels = true,
-
   showChairs = true,
-
   showAIIndicators = false,
-
   showShadows = true,
-
   className = "",
 }: RestaurantSceneProps) {
   const [cameraView, setCameraView] =
-    useState<CameraView>(
-      "perspective"
-    );
+    useState<CameraView>("perspective");
 
-  const [resetKey, setResetKey] =
-    useState(0);
-
-  const [sceneKey, setSceneKey] =
-    useState(0);
+  const [resetKey, setResetKey] = useState(0);
+  const [sceneKey, setSceneKey] = useState(0);
 
   const [webGLSupported, setWebGLSupported] =
     useState<boolean | null>(null);
 
-  const [renderError, setRenderError] =
-    useState(false);
+  const [renderError, setRenderError] = useState(false);
 
   const [labelsVisible, setLabelsVisible] =
     useState(showLabels);
@@ -1076,17 +729,9 @@ export function RestaurantScene({
   const [shadowsEnabled, setShadowsEnabled] =
     useState(showShadows);
 
-
-  // Check WebGL only after mounting.
-
   useEffect(() => {
-    setWebGLSupported(
-      supportsWebGL()
-    );
+    setWebGLSupported(supportsWebGL());
   }, []);
-
-
-  // Synchronize externally controlled preferences.
 
   useEffect(() => {
     setLabelsVisible(showLabels);
@@ -1097,264 +742,150 @@ export function RestaurantScene({
   }, [showChairs]);
 
   useEffect(() => {
-    setConfidenceVisible(
-      showAIIndicators
-    );
+    setConfidenceVisible(showAIIndicators);
   }, [showAIIndicators]);
 
   useEffect(() => {
     setShadowsEnabled(showShadows);
   }, [showShadows]);
 
-
-  // Do not invent restaurant dimensions when
-  // the original backend layout is unavailable.
-
   const dimensions = useMemo(() => {
     if (
-      typeof width !== "number" ||
-      typeof height !== "number" ||
-
-      !Number.isFinite(width) ||
-      !Number.isFinite(height) ||
-
-      width <= 0 ||
-      height <= 0
+      !isPositiveNumber(width) ||
+      !isPositiveNumber(height)
     ) {
       return null;
     }
 
-    return getSceneDimensions(
-      width,
-      height
-    );
-  }, [
-    width,
-    height,
-  ]);
-
-
-  // Reject invalid or duplicate table positions.
+    return getSceneDimensions(width, height);
+  }, [width, height]);
 
   const validTables = useMemo(() => {
     if (
+      !dimensions ||
       width === undefined ||
-      height === undefined ||
-      !dimensions
+      height === undefined
     ) {
       return [];
     }
 
-    const counts =
-      new Map<string, number>();
-
-    for (const table of tables) {
-      counts.set(
-        table.id,
-        (counts.get(table.id) ?? 0) + 1
-      );
-    }
+    const seenIds = new Set<string>();
 
     return tables.filter((table) => {
-      return (
-        counts.get(table.id) === 1 &&
+      if (
+        seenIds.has(table.id) ||
+        !isValidPoint(table, width, height)
+      ) {
+        return false;
+      }
 
-        isValidPoint(
-          table,
-          width,
-          height
-        )
-      );
+      seenIds.add(table.id);
+
+      return true;
     });
-  }, [
-    tables,
-    width,
-    height,
-    dimensions,
-  ]);
-
+  }, [tables, width, height, dimensions]);
 
   const validEntrance = useMemo(() => {
     if (
       !entrance ||
+      !dimensions ||
       width === undefined ||
-      height === undefined ||
-      !dimensions
+      height === undefined
     ) {
       return null;
     }
 
-    return isValidPoint(
-      entrance,
-      width,
-      height
-    )
+    return isValidPoint(entrance, width, height)
       ? entrance
       : null;
-  }, [
-    entrance,
-    width,
-    height,
-    dimensions,
-  ]);
+  }, [entrance, width, height, dimensions]);
 
+  const excludedTables = tables.length - validTables.length;
 
-  const excludedTables =
-    tables.length -
-    validTables.length;
+  const initialLoading =
+    webGLSupported === null || (loading && !dimensions);
 
+  const sceneReady =
+    !initialLoading &&
+    webGLSupported === true &&
+    !renderError &&
+    dimensions !== null;
 
-  function resetCamera() {
-    setCameraView("perspective");
-
-    setResetKey(
-      (previous) => previous + 1
-    );
+  function changeCamera(view: CameraView) {
+    setCameraView(view);
+    setResetKey((current) => current + 1);
   }
 
+  function resetCamera() {
+    changeCamera("perspective");
+  }
 
   function retryScene() {
     setRenderError(false);
-
-    setWebGLSupported(
-      supportsWebGL()
-    );
-
-    setSceneKey(
-      (previous) => previous + 1
-    );
+    setWebGLSupported(supportsWebGL());
+    setSceneKey((current) => current + 1);
+    resetCamera();
   }
 
+  function handleRenderError() {
+    setRenderError(true);
+  }
 
   return (
     <section
-      className={`
-        overflow-hidden rounded-panel
-        border border-solid
-        border-neutral-200 bg-white
-        shadow-card
-        ${className}
-      `}
+      aria-label="3D restaurant floor"
+      aria-busy={initialLoading}
+      className={`w-full min-w-0 overflow-hidden rounded-card border border-neutral-200 bg-white ${className}`}
     >
-
-      {/* Scene header */}
-
-      <div
-        className="
-          flex flex-wrap items-center
-          justify-between gap-4
-          border-0 border-b border-solid
-          border-neutral-200 p-4
-        "
-      >
-        <div>
-          <h2
-            className="
-              m-0 text-lg font-semibold
-              text-heading
-            "
-          >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 p-4 sm:p-5">
+        <div className="min-w-0">
+          <h2 className="m-0 text-base font-semibold text-heading sm:text-lg">
             3D Restaurant
           </h2>
 
-          <p
-            className="
-              mb-0 mt-1 text-xs
-              text-neutral-500
-            "
-          >
-            Interactive restaurant visualization
+          <p className="mb-0 mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+            Explore your restaurant and monitor table activity.
           </p>
         </div>
 
-        <div
-          className={`
-            inline-flex items-center gap-2
-            rounded-full px-3 py-1.5
-            text-xs font-medium
-
-            ${
-              connected
-                ? "bg-green-50 text-green-700"
-                : "bg-amber-50 text-amber-700"
-            }
-          `}
+        <span
+          role="status"
+          className={`inline-flex items-center gap-2 text-xs font-medium ${
+            connected
+              ? "text-green-700"
+              : "text-amber-700"
+          }`}
         >
           <span
-            className={`
-              h-2 w-2 rounded-full
-
-              ${
-                connected
-                  ? "bg-green-500"
-                  : "bg-amber-500"
-              }
-            `}
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              connected
+                ? "bg-green-500"
+                : "bg-amber-500"
+            }`}
           />
 
-          {
-            connected
-              ? "Live connected"
-              : "Live unavailable"
-          }
-        </div>
-      </div>
+          {connected ? "Live" : "Live updates unavailable"}
+        </span>
+      </header>
 
-
-      {/* Camera toolbar */}
-
-      <div
-        className="
-          flex flex-wrap items-center
-          justify-between gap-3
-          border-0 border-b border-solid
-          border-neutral-200 px-4 py-3
-        "
-      >
+      <div className="flex flex-col gap-3 border-b border-neutral-200 px-4 py-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between sm:px-5">
         <div
-          className="
-            flex flex-wrap gap-1.5
-          "
+          role="group"
+          aria-label="Camera controls"
+          className="flex min-w-0 flex-wrap items-center gap-2"
         >
-          <CameraButton
-            active={
-              cameraView === "perspective"
-            }
+          {CAMERA_VIEWS.map(({ value, label }) => (
+            <CameraButton
+              key={value}
+              active={cameraView === value}
+              onClick={() => changeCamera(value)}
+            >
+              {label}
+            </CameraButton>
+          ))}
 
-            onClick={() => {
-              setCameraView("perspective");
-            }}
-          >
-            Perspective
-          </CameraButton>
-
-          <CameraButton
-            active={
-              cameraView === "top"
-            }
-
-            onClick={() => {
-              setCameraView("top");
-            }}
-          >
-            Top view
-          </CameraButton>
-
-          <CameraButton
-            active={
-              cameraView === "front"
-            }
-
-            onClick={() => {
-              setCameraView("front");
-            }}
-          >
-            Front view
-          </CameraButton>
-
-          <CameraButton
-            onClick={resetCamera}
-          >
+          <CameraButton onClick={resetCamera}>
             Reset camera
           </CameraButton>
         </div>
@@ -1362,354 +893,248 @@ export function RestaurantScene({
         {onFallback && (
           <button
             type="button"
-
             onClick={onFallback}
-
-            className="
-              cursor-pointer rounded-lg
-              border border-solid
-              border-neutral-200
-              bg-white px-3 py-2
-              text-xs font-medium
-              text-neutral-700
-              hover:bg-neutral-50
-            "
+            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-muted transition-colors hover:bg-neutral-50 hover:text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 motion-reduce:transition-none sm:w-auto"
           >
+            <FloorPlanIcon />
             Switch to 2D
           </button>
         )}
       </div>
 
-
-      {/* Mapping diagnostics */}
-
-      {excludedTables > 0 && (
+      {!connected && sceneReady && validTables.length > 0 && (
         <div
-          role="alert"
-
-          className="
-            bg-amber-50 px-4 py-3
-            text-xs text-amber-800
-          "
+          role="status"
+          className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-700 sm:px-5"
         >
-          {excludedTables} table records
-          could not be rendered because
-          their coordinates or IDs are invalid.
+          Displayed table information may not be up to date.
         </div>
       )}
 
+      {dimensions !== null && excludedTables > 0 && (
+        <div
+          role="status"
+          className="border-b border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-700 sm:px-5"
+        >
+          {excludedTables}{" "}
+          {excludedTables === 1
+            ? "table could"
+            : "tables could"}{" "}
+          not be displayed because layout information is
+          incomplete or duplicated.
+        </div>
+      )}
 
-      {/* Three.js viewport */}
-
-      <div
-        className="
-          relative h-[440px]
-          w-full overflow-hidden
-          bg-[#eae7e1]
-          sm:h-[520px]
-          xl:h-[620px]
-        "
-      >
-        {loading ||
-        webGLSupported === null ? (
+      <div className="relative isolate h-[360px] w-full min-w-0 overflow-hidden bg-[#EAE7E1] sm:h-[480px] lg:h-[540px] 2xl:h-[640px]">
+        {initialLoading ? (
           <SceneLoader
             mode="initializing"
-
-            title="Preparing restaurant scene"
-
-            description="
-              Loading the original
-              restaurant layout.
-            "
-
+            title="Preparing restaurant"
+            description="Loading your restaurant layout."
             showProgress={false}
           />
         ) : !dimensions ? (
           <SceneLoader
             mode="error"
-
-            title="Layout unavailable"
-
-            description="
-              Valid backend layout dimensions
-              are required to render the scene.
-            "
-
+            title="Restaurant layout unavailable"
+            description="The restaurant layout could not be loaded."
             onFallback={onFallback}
           />
         ) : !webGLSupported ? (
           <SceneLoader
             mode="unsupported"
-
-            title="3D rendering unavailable"
-
-            description="
-              WebGL 2 is not available
-              in this browser.
-            "
-
+            title="3D view unavailable"
+            description="Your browser or device does not currently support the 3D view."
             onRetry={retryScene}
-
             onFallback={onFallback}
           />
         ) : renderError ? (
           <SceneLoader
             mode="error"
-
-            title="Unable to render restaurant"
-
-            description="
-              Retry the scene or continue
-              using the 2D floor plan.
-            "
-
+            title="Unable to display 3D view"
+            description="Try again or continue using the 2D floor plan."
             onRetry={retryScene}
-
             onFallback={onFallback}
           />
         ) : (
           <SceneErrorBoundary
             key={sceneKey}
-
-            onError={() => {
-              setRenderError(true);
-            }}
+            onError={handleRenderError}
           >
             <Canvas
               shadows={shadowsEnabled}
-
               frameloop="demand"
-
               dpr={[1, 1.5]}
-
               camera={{
                 position: [17, 18, 21],
-
                 fov: 45,
-
                 near: 0.1,
-
-                far: 150,
+                far: 500,
               }}
-
               gl={{
                 antialias: true,
-
                 alpha: false,
-
-                powerPreference:
-                  "high-performance",
+                powerPreference: "default",
               }}
-
               style={{
                 width: "100%",
-
                 height: "100%",
-
                 touchAction: "none",
               }}
             >
+              <ContextMonitor
+                onError={handleRenderError}
+              />
+
               <Suspense fallback={null}>
                 <RestaurantWorld
                   tables={validTables}
-
                   zones={zones}
-
                   dimensions={dimensions}
-
                   entrance={validEntrance}
-
                   cameraView={cameraView}
-
                   resetKey={resetKey}
-
-                  selectedTableId={
-                    selectedTableId
-                  }
-
+                  selectedTableId={selectedTableId}
                   connected={connected}
-
-                  showLabels={
-                    labelsVisible
-                  }
-
-                  showChairs={
-                    chairsVisible
-                  }
-
-                  showAIIndicators={
-                    confidenceVisible
-                  }
-
-                  shadows={
-                    shadowsEnabled
-                  }
-
-                  onTableSelect={
-                    onTableSelect
-                  }
+                  showLabels={labelsVisible}
+                  showChairs={chairsVisible}
+                  showAIIndicators={confidenceVisible}
+                  shadows={shadowsEnabled}
+                  onTableSelect={onTableSelect}
                 />
               </Suspense>
             </Canvas>
           </SceneErrorBoundary>
         )}
 
+        {sceneReady && (
+          <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-24px)] rounded-lg border border-white/70 bg-white/95 px-3 py-2 text-xs shadow-sm sm:bottom-4 sm:left-4">
+            <p className="m-0 font-medium tabular-nums text-heading">
+              {validTables.length}{" "}
+              {validTables.length === 1
+                ? "table"
+                : "tables"}
+            </p>
 
-        {/* Scene information overlay */}
+            {validTables.length === 0 && (
+              <p className="mb-0 mt-1 text-muted">
+                No mapped tables available.
+              </p>
+            )}
 
-        {dimensions &&
-          !renderError &&
-          webGLSupported &&
-          !loading && (
-            <div
-              className="
-                pointer-events-none
-                absolute bottom-4 left-4
-                z-[130] rounded-xl
-                bg-white/90 px-3 py-2
-                text-xs text-neutral-600
-                shadow-sm backdrop-blur-sm
-              "
-            >
-              <div className="font-semibold">
-                {validTables.length} tables rendered
-              </div>
-
-              <div className="mt-1">
-                {
-                  validEntrance
-                    ? "Entrance mapped"
-                    : "Entrance unavailable"
-                }
-              </div>
-            </div>
-          )}
-      </div>
-
-
-      {/* Scene display preferences */}
-
-      <div
-        className="
-          flex flex-wrap items-center
-          gap-x-5 gap-y-3
-          border-0 border-t border-solid
-          border-neutral-200 px-4 py-3
-        "
-      >
-        <SceneToggle
-          label="Table labels"
-
-          checked={labelsVisible}
-
-          onChange={setLabelsVisible}
-        />
-
-        <SceneToggle
-          label="Chairs"
-
-          checked={chairsVisible}
-
-          onChange={setChairsVisible}
-        />
-
-        <SceneToggle
-          label="Shadows"
-
-          checked={shadowsEnabled}
-
-          onChange={setShadowsEnabled}
-        />
-
-        <SceneToggle
-          label="Event confidence"
-
-          checked={confidenceVisible}
-
-          onChange={setConfidenceVisible}
-        />
-      </div>
-
-
-      {/* Original table state legend */}
-
-      <div
-        className="
-          flex flex-wrap gap-x-4 gap-y-2
-          border-0 border-t border-solid
-          border-neutral-200
-          bg-neutral-50 px-4 py-3
-        "
-      >
-        {TABLE_STATES.map((state) => (
-          <div
-            key={state}
-
-            className="
-              inline-flex items-center
-              gap-1.5 text-xs
-              text-neutral-600
-            "
-          >
-            <span
-              className="
-                h-2.5 w-2.5
-                rounded-full
-              "
-
-              style={{
-                backgroundColor:
-                  STATE_COLOR[state],
-              }}
-            />
-
-            {STATE_LABEL[state]}
-          </div>
-        ))}
-
-        {validEntrance && (
-          <div
-            className="
-              inline-flex items-center
-              gap-1.5 text-xs
-              text-neutral-600
-            "
-          >
-            <span
-              className="
-                h-2.5 w-2.5
-                rounded-full border
-                border-solid
-                border-orange-500
-              "
-            />
-
-            Entrance
+            {loading && (
+              <p className="mb-0 mt-1 text-muted">
+                Updating information...
+              </p>
+            )}
           </div>
         )}
       </div>
 
+      {sceneReady && (
+        <>
+          <div
+            role="group"
+            aria-label="Display preferences"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-neutral-200 px-4 py-3 sm:px-5"
+          >
+            <SceneToggle
+              label="Table labels"
+              checked={labelsVisible}
+              onChange={setLabelsVisible}
+            />
 
-      {/* Data interpretation note */}
+            <SceneToggle
+              label="Chairs"
+              checked={chairsVisible}
+              onChange={setChairsVisible}
+            />
 
-      <div
-        className="
-          border-0 border-t border-solid
-          border-neutral-200 px-4 py-3
-          text-[11px] leading-relaxed
-          text-neutral-500
-        "
-      >
-        Table positions, capacities and operational
-        states come from the backend. Furniture and
-        interior geometry are illustrative.
-        Reported event confidence is not measured
-        model accuracy.
-      </div>
+            <SceneToggle
+              label="Shadows"
+              checked={shadowsEnabled}
+              onChange={setShadowsEnabled}
+            />
 
+            <SceneToggle
+              label="Event confidence"
+              checked={confidenceVisible}
+              onChange={setConfidenceVisible}
+            />
+          </div>
+
+          <div
+            role="group"
+            aria-label="Table status legend"
+            className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-neutral-200 bg-neutral-50 px-4 py-4 sm:px-5"
+          >
+            {TABLE_STATES.map((state) => (
+              <div
+                key={state}
+                className="inline-flex max-w-full min-w-0 items-center gap-2 text-xs text-muted"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor: STATE_COLOR[state],
+                  }}
+                />
+
+                <span className="min-w-0 break-words">
+                  {STATE_LABEL[state]}
+                </span>
+              </div>
+            ))}
+
+            {validEntrance && (
+              <div className="inline-flex items-center gap-2 text-xs text-muted">
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-brand-500"
+                />
+
+                Entrance
+              </div>
+            )}
+          </div>
+
+          <footer className="border-t border-neutral-200 px-4 py-3 sm:px-5">
+            <p className="m-0 text-[11px] leading-relaxed text-muted">
+              Furniture and interior details are illustrative.
+              Table positions and activity reflect the received
+              restaurant data.
+            </p>
+
+            {confidenceVisible && (
+              <p className="mb-0 mt-1 text-[11px] leading-relaxed text-muted">
+                Event confidence describes individual detection
+                events, not overall model accuracy.
+              </p>
+            )}
+          </footer>
+        </>
+      )}
     </section>
   );
 }
 
+function FloorPlanIcon() {
+  return (
+    <svg
+      className="h-4 w-4 shrink-0"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18M10 9v12M15 3v6" />
+    </svg>
+  );
+}
 
 export default RestaurantScene;

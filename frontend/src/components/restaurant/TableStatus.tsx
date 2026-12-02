@@ -80,7 +80,7 @@ const TABLE_STATUS_CONFIG: Record<TableState, TableStatusConfig> = {
   NEEDS_CLEARING: {
     label: "Needs cleaning",
     shortLabel: "Cleaning",
-    description: "Table requires clearing before seating.",
+    description: "Table needs cleaning before seating new guests.",
     occupancy: "unavailable",
     priority: "high",
     priorityScore: 5,
@@ -110,7 +110,7 @@ const TABLE_STATUS_CONFIG: Record<TableState, TableStatusConfig> = {
   SERVICE_DUE: {
     label: "Service due",
     shortLabel: "Service",
-    description: "Table requires immediate waiter attention.",
+    description: "Table requires waiter attention.",
     occupancy: "occupied",
     priority: "critical",
     priorityScore: 6,
@@ -134,7 +134,7 @@ const UNKNOWN_STATUS: TableStatusConfig = {
   background: "bg-neutral-100",
   border: "border-neutral-200",
   dot: "bg-neutral-400",
-  hex: "#a3a3a3",
+  hex: "#A3A3A3",
   requiresAttention: false,
 };
 
@@ -163,14 +163,10 @@ const ATTENTION_STATES: TableState[] = [
   "NEEDS_CLEARING",
 ];
 
-// Shared table status helpers.
-
 function normalizeTableStatus(
   status?: string | null
 ): TableState | null {
-  if (typeof status !== "string") {
-    return null;
-  }
+  if (typeof status !== "string") return null;
 
   const normalized = status
     .trim()
@@ -236,8 +232,6 @@ function compareTablePriority(
   return getPriorityScore(second) - getPriorityScore(first);
 }
 
-// Calculate statistics from received table records.
-
 interface TableStatusSummary {
   total: number;
   occupied: number;
@@ -277,12 +271,15 @@ function summarizeTableStatuses(
 
   for (const table of tables) {
     const status = normalizeTableStatus(table.state);
-    const config = getTableStatus(status);
 
-    if (status) {
-      summary.statusCounts[status]++;
+    if (!status) {
+      summary.unknown++;
+      continue;
     }
 
+    const config = TABLE_STATUS_CONFIG[status];
+
+    summary.statusCounts[status]++;
     summary[config.occupancy]++;
 
     if (config.requiresAttention) {
@@ -298,6 +295,7 @@ function summarizeTableStatuses(
     }
   }
 
+  // Do not report an occupancy percentage for incomplete status data.
   if (summary.total > 0 && summary.unknown === 0) {
     summary.occupancyRate = Math.round(
       (summary.occupied / summary.total) * 100
@@ -306,8 +304,6 @@ function summarizeTableStatuses(
 
   return summary;
 }
-
-// Reusable table status badge.
 
 type StatusSize = "sm" | "md" | "lg";
 
@@ -323,9 +319,9 @@ interface TableStatusProps {
 }
 
 const statusSizes: Record<StatusSize, string> = {
-  sm: "gap-1.5 px-2 py-1 text-[10px]",
+  sm: "gap-1.5 px-2 py-1 text-[11px]",
   md: "gap-2 px-3 py-1.5 text-xs",
-  lg: "gap-2.5 px-4 py-2 text-sm",
+  lg: "gap-2 px-3.5 py-2 text-sm",
 };
 
 function TableStatus({
@@ -335,52 +331,45 @@ function TableStatus({
   showIcon = false,
   showDescription = false,
   shortLabel = false,
-  pulse,
+  pulse = false,
   className = "",
 }: TableStatusProps) {
   const config = getTableStatus(status);
-  const normalized = normalizeTableStatus(status);
-
-  const shouldPulse =
-    pulse ?? (normalized === "SERVICE_DUE");
 
   return (
-    <div className={`inline-flex max-w-full flex-col ${className}`}>
+    <div
+      className={`inline-flex max-w-full min-w-0 flex-col ${className}`}
+    >
       <span
         title={config.description}
-        className={`
-          inline-flex w-fit max-w-full items-center
-          rounded-full border border-solid font-semibold
-          ${statusSizes[size]}
-          ${config.background}
-          ${config.color}
-          ${config.border}
-        `}
+        className={`inline-flex w-fit max-w-full min-w-0 items-center rounded-full border border-neutral-200 bg-white font-medium text-heading ${
+          statusSizes[size] ?? statusSizes.md
+        }`}
       >
         {showDot && (
           <StatusDot
             status={status}
-            pulse={shouldPulse}
+            pulse={pulse}
           />
         )}
 
-        {showIcon && <StatusIcon status={status} />}
+        {showIcon && (
+          <StatusIcon status={status} />
+        )}
 
-        <span>
+        <span className="min-w-0 break-words leading-snug">
           {shortLabel ? config.shortLabel : config.label}
         </span>
       </span>
 
       {showDescription && (
-        <span className="mt-2 text-xs leading-relaxed text-neutral-500">
+        <span className="mt-2 break-words text-xs leading-relaxed text-muted">
           {config.description}
         </span>
       )}
     </div>
   );
 }
-
-// Small status indicator.
 
 interface StatusDotProps {
   status?: string | null;
@@ -389,44 +378,37 @@ interface StatusDotProps {
   className?: string;
 }
 
+const dotSizes: Record<StatusSize, string> = {
+  sm: "h-2 w-2",
+  md: "h-2.5 w-2.5",
+  lg: "h-3 w-3",
+};
+
 function StatusDot({
   status,
   pulse = false,
   size = "sm",
   className = "",
 }: StatusDotProps) {
-  const config = getTableStatus(status);
-
-  const sizes: Record<StatusSize, string> = {
-    sm: "h-2 w-2",
-    md: "h-2.5 w-2.5",
-    lg: "h-3 w-3",
-  };
+  const color = getStatusColor(status);
 
   return (
     <span
       aria-hidden="true"
-      className={`
-        relative inline-flex shrink-0 rounded-full
-        ${sizes[size]}
-        ${config.dot}
-        ${className}
-      `}
+      className={`relative inline-flex shrink-0 rounded-full ${
+        dotSizes[size] ?? dotSizes.sm
+      } ${className}`}
+      style={{ backgroundColor: color }}
     >
       {pulse && (
         <span
-          className={`
-            absolute inset-0 animate-ping rounded-full
-            opacity-60 motion-reduce:animate-none
-            ${config.dot}
-          `}
+          className="absolute inset-0 animate-ping rounded-full opacity-50 motion-reduce:animate-none"
+          style={{ backgroundColor: color }}
         />
       )}
     </span>
   );
 }
-
-// Connection status supplied by the shared LiveProvider.
 
 interface LiveStatusIndicatorProps {
   connected?: boolean;
@@ -443,15 +425,15 @@ function LiveStatusIndicator({
     connected === undefined
       ? "Connection unknown"
       : connected
-        ? "Live connected"
-        : "Disconnected";
+        ? "Live"
+        : "Live updates unavailable";
 
-  const colors =
+  const color =
     connected === undefined
-      ? "bg-neutral-100 text-neutral-600"
+      ? "text-muted"
       : connected
-        ? "bg-green-50 text-green-700"
-        : "bg-amber-50 text-amber-700";
+        ? "text-green-700"
+        : "text-amber-700";
 
   const dotColor =
     connected === undefined
@@ -464,36 +446,25 @@ function LiveStatusIndicator({
     <span
       role="status"
       title={label}
-      className={`
-        inline-flex items-center gap-2 rounded-full
-        px-3 py-1.5 text-xs font-semibold
-        ${colors}
-        ${className}
-      `}
+      className={`inline-flex max-w-full min-w-0 items-center gap-2 text-xs font-medium ${color} ${className}`}
     >
       <span
         aria-hidden="true"
-        className={`relative h-2 w-2 shrink-0 rounded-full ${dotColor}`}
-      >
-        {connected && (
-          <span
-            className="
-              absolute inset-0 animate-ping rounded-full
-              bg-green-400 opacity-60
-              motion-reduce:animate-none
-            "
-          />
-        )}
-      </span>
+        className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`}
+      />
 
-      <span className={showLabel ? "" : "sr-only"}>
+      <span
+        className={
+          showLabel
+            ? "min-w-0 break-words leading-snug"
+            : "sr-only"
+        }
+      >
         {label}
       </span>
     </span>
   );
 }
-
-// Service priority badge.
 
 const priorityStyles: Record<
   ServicePriority,
@@ -511,7 +482,7 @@ const priorityStyles: Record<
 
   medium: {
     label: "Medium priority",
-    style: "bg-orange-50 text-orange-700",
+    style: "bg-brand-50 text-brand-700",
   },
 
   high: {
@@ -540,24 +511,20 @@ function ServicePriorityBadge({
 
   return (
     <span
-      className={`
-        inline-flex w-fit items-center gap-1.5
-        rounded-full px-2.5 py-1
-        text-[11px] font-semibold
-        ${config.style}
-        ${className}
-      `}
+      className={`inline-flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium ${config.style} ${className}`}
     >
       {priority === "critical" && (
         <StatusIcon status="SERVICE_DUE" />
       )}
 
-      {normalized ? config.label : "Priority unavailable"}
+      <span className="min-w-0 break-words leading-snug">
+        {normalized
+          ? config.label
+          : "Priority unavailable"}
+      </span>
     </span>
   );
 }
-
-// Interactive status legend for restaurant views.
 
 interface TableStatusLegendProps {
   counts?: Partial<Record<TableState, number>>;
@@ -576,39 +543,42 @@ function TableStatusLegend({
   showAll = true,
   className = "",
 }: TableStatusLegendProps) {
-  return (
-    <div className={`min-w-0 ${className}`}>
-      {!compact && (
-        <div className="mb-3">
-          <h3 className="m-0 text-sm font-semibold text-heading">
-            Table status legend
-          </h3>
+  const filterClassName =
+    "inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transition-none";
 
-          <p className="mb-0 mt-1 text-xs text-neutral-500">
-            Restaurant occupancy and service states
-          </p>
-        </div>
+  const activeClassName =
+    "border-brand-200 bg-brand-50 text-brand-700";
+
+  const inactiveClassName =
+    "border-neutral-200 bg-white text-muted hover:bg-neutral-50";
+
+  return (
+    <div className={`w-full min-w-0 ${className}`}>
+      {!compact && (
+        <h3 className="mb-3 mt-0 text-sm font-semibold text-heading">
+          Table status
+        </h3>
       )}
 
       <div
         role="group"
-        aria-label="Restaurant table status legend"
-        className="flex flex-wrap items-center gap-2"
+        aria-label={
+          onStatusChange
+            ? "Filter tables by status"
+            : "Table status legend"
+        }
+        className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2"
       >
         {showAll && onStatusChange && (
           <button
             type="button"
             aria-pressed={selectedStatus === "all"}
             onClick={() => onStatusChange("all")}
-            className={`
-              cursor-pointer rounded-full border border-solid
-              px-3 py-2 text-xs font-semibold
-              ${
-                selectedStatus === "all"
-                  ? "border-orange-200 bg-orange-50 text-orange-700"
-                  : "border-neutral-200 bg-white text-neutral-600"
-              }
-            `}
+            className={`${filterClassName} ${
+              selectedStatus === "all"
+                ? activeClassName
+                : inactiveClassName
+            }`}
           >
             All tables
           </button>
@@ -619,24 +589,27 @@ function TableStatusLegend({
           const active = selectedStatus === status;
           const count = counts?.[status];
 
-          const styles = `
-            inline-flex items-center gap-2 rounded-full
-            border border-solid px-3 py-2 text-xs font-medium
-            ${config.background}
-            ${config.color}
-            ${config.border}
-          `;
+          const validCount =
+            typeof count === "number" &&
+            Number.isInteger(count) &&
+            count >= 0;
 
           const content = (
             <>
               <StatusDot status={status} />
 
-              <span>
+              <span className="min-w-0 break-words leading-snug">
                 {compact ? config.shortLabel : config.label}
               </span>
 
-              {count !== undefined && (
-                <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+              {validCount && (
+                <span
+                  className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                    active && onStatusChange
+                      ? "bg-brand-100 text-brand-700"
+                      : "bg-neutral-100 text-muted"
+                  }`}
+                >
                   {count}
                 </span>
               )}
@@ -653,11 +626,11 @@ function TableStatusLegend({
                 onClick={() =>
                   onStatusChange(active ? "all" : status)
                 }
-                className={`
-                  ${styles}
-                  cursor-pointer hover:shadow-sm
-                  ${active ? "ring-2 ring-current ring-offset-1" : ""}
-                `}
+                className={`${filterClassName} ${
+                  active
+                    ? activeClassName
+                    : inactiveClassName
+                }`}
               >
                 {content}
               </button>
@@ -668,7 +641,7 @@ function TableStatusLegend({
             <span
               key={status}
               title={config.description}
-              className={styles}
+              className="inline-flex max-w-full min-w-0 items-center gap-2 py-1 text-xs font-medium text-muted"
             >
               {content}
             </span>
@@ -679,7 +652,50 @@ function TableStatusLegend({
   );
 }
 
-// Status-specific icons without additional dependencies.
+const statusIcons: Record<TableState, ReactNode> = {
+  FREE: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+
+  OCCUPIED: (
+    <>
+      <circle cx="9" cy="7" r="3" />
+      <path d="M2 21v-2a7 7 0 0 1 14 0v2" />
+      <path d="M16 4a3 3 0 0 1 0 6M18 14a6 6 0 0 1 4 5v2" />
+    </>
+  ),
+
+  EATING: (
+    <>
+      <path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18" />
+      <path d="M19 3c-4 3-5 7-5 10h5v8M19 3v10" />
+    </>
+  ),
+
+  NEEDS_CLEARING: (
+    <>
+      <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z" />
+      <path d="M19 2v4M17 4h4" />
+    </>
+  ),
+
+  READY: (
+    <>
+      <rect x="3" y="5" width="18" height="8" rx="2" />
+      <path d="M6 13v8M18 13v8M6 17h12" />
+    </>
+  ),
+
+  SERVICE_DUE: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v6M12 17h.01" />
+    </>
+  ),
+};
 
 function StatusIcon({
   status,
@@ -688,64 +704,19 @@ function StatusIcon({
 }) {
   const normalized = normalizeTableStatus(status);
 
-  const icons: Record<TableState, ReactNode> = {
-    FREE: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="m8 12 3 3 5-6" />
-      </>
-    ),
-
-    OCCUPIED: (
-      <>
-        <circle cx="9" cy="7" r="3" />
-        <path d="M2 21v-2a7 7 0 0 1 14 0v2" />
-        <path d="M16 4a3 3 0 0 1 0 6M18 14a6 6 0 0 1 4 5v2" />
-      </>
-    ),
-
-    EATING: (
-      <>
-        <path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18" />
-        <path d="M19 3c-4 3-5 7-5 10h5v8M19 3v10" />
-      </>
-    ),
-
-    NEEDS_CLEARING: (
-      <>
-        <path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z" />
-        <path d="M19 2v4M17 4h4" />
-      </>
-    ),
-
-    READY: (
-      <>
-        <rect x="3" y="5" width="18" height="8" rx="2" />
-        <path d="M6 13v8M18 13v8M6 17h12" />
-      </>
-    ),
-
-    SERVICE_DUE: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v6M12 17h.01" />
-      </>
-    ),
-  };
-
   return (
     <svg
       className="h-4 w-4 shrink-0"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.7}
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
       {normalized ? (
-        icons[normalized]
+        statusIcons[normalized]
       ) : (
         <>
           <circle cx="12" cy="12" r="9" />
@@ -765,13 +736,11 @@ export {
   LiveStatusIndicator,
   ServicePriorityBadge,
   TableStatusLegend,
-
   TABLE_STATUS_CONFIG,
   TABLE_STATES,
   OCCUPIED_STATES,
   AVAILABLE_STATES,
   ATTENTION_STATES,
-
   normalizeTableStatus,
   getTableStatus,
   getStatusLabel,

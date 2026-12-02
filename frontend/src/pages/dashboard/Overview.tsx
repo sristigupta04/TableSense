@@ -1,6 +1,6 @@
 ﻿import {
-  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -8,37 +8,23 @@
 import { Link } from "react-router-dom";
 
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
   PieChart,
   Pie,
   Cell,
+  Tooltip,
+  ResponsiveContainer,
 } from "recharts";
 
-import { api } from "../../api";
 import { useAuth } from "../../hooks/useAuth";
 import { useTables } from "../../hooks/useTables";
+import { useLive } from "../../live";
+
 import { STATE_COLOR, STATE_LABEL } from "../../types";
 
-import type { TableState } from "../../types/table.types";
-
-interface DiningAnalytics {
-  count: number;
-  mean: number;
-  median: number;
-  p90: number;
-}
-
-interface HourlyAnalytics {
-  hours: number[];
-  overall: Record<string, number>;
-  busiest_hour: number | null;
-}
+import type {
+  TableState,
+  RestaurantTable,
+} from "../../types/table.types";
 
 const tableStates: TableState[] = [
   "FREE",
@@ -49,105 +35,26 @@ const tableStates: TableState[] = [
   "NEEDS_CLEARING",
 ];
 
-const refreshClass =
-  "!m-0 inline-flex items-center justify-center gap-2 !rounded-xl !border !border-solid !border-neutral-200 !bg-white !px-4 !py-2.5 text-sm font-medium !text-neutral-700 !shadow-none hover:!bg-neutral-100 disabled:opacity-50";
+const MAX_TABLE_PREVIEW = 8;
 
-function formatNumber(
-  value: number | null | undefined,
-  suffix = ""
-) {
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value)
-  ) {
-    return "—";
-  }
+const panelClass =
+  "w-full min-w-0 rounded-card border border-neutral-200 bg-white p-4 shadow-card sm:p-5";
 
-  return `${value.toLocaleString("en-IN", {
-    maximumFractionDigits: 1,
-  })}${suffix}`;
-}
-
-function formatHour(hour: number) {
-  return `${hour % 12 || 12} ${hour >= 12 ? "PM" : "AM"}`;
-}
-
-function formatTime(value?: string | null) {
-  if (!value) return "Not received";
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime())
-    ? "Unavailable"
-    : date.toLocaleTimeString("en-IN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-}
-
-function isDiningAnalytics(
-  value: unknown
-): value is DiningAnalytics {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const data = value as Partial<DiningAnalytics>;
-
-  return [
-    data.count,
-    data.mean,
-    data.median,
-    data.p90,
-  ].every(
-    (number) =>
-      typeof number === "number" &&
-      Number.isFinite(number) &&
-      number >= 0
-  );
-}
-
-function isHourlyAnalytics(
-  value: unknown
-): value is HourlyAnalytics {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const data = value as Partial<HourlyAnalytics>;
-
-  return (
-    Array.isArray(data.hours) &&
-    data.hours.every(
-      (hour) =>
-        Number.isInteger(hour) &&
-        hour >= 0 &&
-        hour <= 23
-    ) &&
-    Boolean(data.overall) &&
-    typeof data.overall === "object" &&
-    !Array.isArray(data.overall) &&
-    Object.values(data.overall ?? {}).every(
-      (number) =>
-        typeof number === "number" &&
-        Number.isFinite(number) &&
-        number >= 0
-    ) &&
-    (
-      data.busiest_hour === null ||
-      (
-        typeof data.busiest_hour === "number" &&
-        Number.isInteger(data.busiest_hour) &&
-        data.busiest_hour >= 0 &&
-        data.busiest_hour <= 23
-      )
-    )
-  );
-}
-
-
-// Dashboard icons
+const buttonClass = [
+  "!m-0 inline-flex min-h-[44px]",
+  "items-center justify-center gap-2",
+  "!rounded-button !border !border-solid",
+  "!border-neutral-200 !bg-white",
+  "!px-4 !py-2.5 text-sm font-medium",
+  "!text-heading !shadow-none",
+  "transition-colors duration-150",
+  "enabled:hover:!bg-neutral-50",
+  "focus-visible:outline focus-visible:outline-2",
+  "focus-visible:outline-offset-2",
+  "focus-visible:outline-brand-500",
+  "disabled:cursor-not-allowed disabled:opacity-50",
+  "motion-reduce:transition-none",
+].join(" ");
 
 const icons = {
   tables: (
@@ -163,29 +70,58 @@ const icons = {
     <>
       <circle cx="9" cy="7" r="3" />
       <path d="M3 21v-3a6 6 0 0 1 12 0v3" />
-      <path d="M17 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 5v3" />
+      <path d="M17 4a3 3 0 0 1 0 6" />
+      <path d="M18 13a5 5 0 0 1 3 5v3" />
+    </>
+  ),
+
+  occupied: (
+    <>
+      <rect x="3" y="7" width="18" height="8" rx="2" />
+      <path d="M6 15v5M18 15v5" />
+      <path d="M8 3v4M16 3v4" />
+    </>
+  ),
+
+  available: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12 3 3 5-6" />
     </>
   ),
 
   occupancy: (
     <>
-      <path d="M3 3v18h18M7 16l5-6 4 3 5-8" />
+      <path d="M3 3v18h18" />
+      <path d="m7 16 5-6 4 3 5-8" />
     </>
   ),
 
-  queue: (
+  cleaning: (
     <>
-      <circle cx="5" cy="5" r="2" />
-      <circle cx="5" cy="12" r="2" />
-      <circle cx="5" cy="19" r="2" />
-      <path d="M11 5h10M11 12h10M11 19h10" />
+      <path d="m14 3 7 7M17.5 6.5 9 15" />
+      <path d="m9 12-6 6 3 3 6-6" />
+      <path d="M5 16l3 3" />
+    </>
+  ),
+
+  service: (
+    <>
+      <path d="M3 17h18M5 17a7 7 0 0 1 14 0" />
+      <path d="M12 7V5M10 5h4" />
+      <path d="M2 21h20" />
     </>
   ),
 
   refresh: (
     <>
-      <path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" />
+      <path d="M20 11a8 8 0 1 0-2 6" />
+      <path d="M20 4v7h-7" />
     </>
+  ),
+
+  arrow: (
+    <path d="M4 12h16m-6-6 6 6-6 6" />
   ),
 
   alert: (
@@ -201,13 +137,28 @@ const icons = {
       <path d="M12 7v5l3 2" />
     </>
   ),
-
-  arrow: (
-    <path d="M4 12h16m-6-6 6 6-6 6" />
-  ),
 };
 
 type IconName = keyof typeof icons;
+
+type MetricColor =
+  | "brand"
+  | "green"
+  | "blue"
+  | "purple"
+  | "amber"
+  | "red"
+  | "neutral";
+
+const metricColors: Record<MetricColor, string> = {
+  brand: "bg-brand-50 text-brand-600",
+  green: "bg-green-50 text-green-600",
+  blue: "bg-blue-50 text-blue-600",
+  purple: "bg-purple-50 text-purple-600",
+  amber: "bg-amber-50 text-amber-700",
+  red: "bg-red-50 text-red-600",
+  neutral: "bg-neutral-100 text-neutral-600",
+};
 
 function Icon({
   name,
@@ -232,49 +183,158 @@ function Icon({
   );
 }
 
+function isValidCount(
+  value: unknown
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0
+  );
+}
 
-// Reusable dashboard components
+function isValidCapacity(
+  value: unknown
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0
+  );
+}
+
+function formatNumber(
+  value: number | null | undefined,
+  suffix = ""
+): string {
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0
+  ) {
+    return "—";
+  }
+
+  return `${value.toLocaleString("en-IN", {
+    maximumFractionDigits: 1,
+  })}${suffix}`;
+}
+
+function formatTime(
+  value?: string | null
+): string {
+  if (!value) {
+    return "Not available";
+  }
+
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime())) {
+    return "Not available";
+  }
+
+  return date.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+function getTableName(
+  table: RestaurantTable
+): string {
+  return table.name?.trim() || table.id;
+}
+
+function getTableStatusLabel(
+  state: TableState
+): string {
+  return STATE_LABEL[state] ?? "Unknown";
+}
+
+function getTableStatusColor(
+  state: TableState
+): string {
+  return STATE_COLOR[state] ?? "#A3A3A3";
+}
+
+interface MetricCardProps {
+  label: string;
+  value: string;
+  description: string;
+  icon: IconName;
+  color?: MetricColor;
+  loading?: boolean;
+}
 
 function MetricCard({
   label,
   value,
   description,
   icon,
-  color,
-}: {
-  label: string;
-  value: string;
-  description: string;
-  icon: IconName;
-  color: string;
-}) {
+  color = "neutral",
+  loading = false,
+}: MetricCardProps) {
   return (
-    <article className="min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="flex items-start justify-between gap-2">
-        <p className="!m-0 text-[13px] font-medium text-neutral-500">
+    <article
+      aria-busy={loading}
+      className={`${panelClass} flex h-full flex-col`}
+    >
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <p className="!m-0 min-w-0 break-words text-sm font-medium leading-relaxed text-muted">
           {label}
         </p>
 
         <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            backgroundColor: `${color}12`,
-            color,
-          }}
+          aria-hidden="true"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${
+            metricColors[color]
+          }`}
         >
           <Icon name={icon} />
         </div>
       </div>
 
-      <p className="!mb-0 !mt-2 text-3xl font-bold tracking-tight text-neutral-900">
-        {value}
-      </p>
+      {loading ? (
+        <div className="mt-3 space-y-3">
+          <div
+            aria-hidden="true"
+            className="h-8 w-20 max-w-full animate-pulse rounded-md bg-neutral-200 motion-reduce:animate-none"
+          />
 
-      <p className="!mb-0 !mt-2 text-xs leading-relaxed text-neutral-500">
-        {description}
-      </p>
+          <div
+            aria-hidden="true"
+            className="h-3 w-3/4 animate-pulse rounded bg-neutral-100 motion-reduce:animate-none"
+          />
+
+          <span className="sr-only">
+            Loading {label.toLowerCase()}
+          </span>
+        </div>
+      ) : (
+        <>
+          <p className="!mb-0 !mt-3 break-words text-2xl font-semibold leading-tight tabular-nums tracking-tight text-heading sm:text-3xl">
+            {value}
+          </p>
+
+          <p className="!mb-0 !mt-2 break-words text-xs leading-relaxed text-muted">
+            {description}
+          </p>
+        </>
+      )}
     </article>
   );
+}
+
+interface PanelProps {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
 }
 
 function Panel({
@@ -283,32 +343,28 @@ function Panel({
   action,
   children,
   className = "",
-}: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-}) {
+}: PanelProps) {
   return (
-    <section
-      className={`min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5 ${className}`}
-    >
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="!m-0 text-base font-semibold text-neutral-900">
+    <section className={`${panelClass} ${className}`}>
+      <header className="mb-5 flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="!m-0 break-words text-base font-semibold leading-snug text-heading sm:text-lg">
             {title}
           </h2>
 
           {description && (
-            <p className="!mb-0 !mt-1 text-xs leading-relaxed text-neutral-500">
+            <p className="!mb-0 !mt-1.5 break-words text-xs leading-relaxed text-muted sm:text-sm">
               {description}
             </p>
           )}
         </div>
 
-        {action}
-      </div>
+        {action && (
+          <div className="shrink-0">
+            {action}
+          </div>
+        )}
+      </header>
 
       {children}
     </section>
@@ -325,63 +381,573 @@ function PageLink({
   return (
     <Link
       to={to}
-      className="inline-flex items-center gap-1 text-xs font-semibold !text-orange-600 !no-underline hover:underline"
+      className="
+        inline-flex min-h-9 max-w-full
+        items-center gap-1.5 rounded-md
+        text-xs font-medium
+        !text-brand-600 !no-underline
+        hover:underline
+        focus-visible:outline
+        focus-visible:outline-2
+        focus-visible:outline-offset-2
+        focus-visible:outline-brand-500
+        sm:text-sm
+      "
     >
       {children}
-      <Icon name="arrow" className="h-4 w-4" />
+
+      <Icon
+        name="arrow"
+        className="h-4 w-4 shrink-0"
+      />
     </Link>
   );
 }
 
-function DetailRow({
-  label,
-  value,
+function EmptyState({
+  message,
+  loading = false,
 }: {
-  label: string;
-  value: string | number;
+  message: string;
+  loading?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 py-2.5">
-      <span className="text-xs text-neutral-500 sm:text-sm">
-        {label}
-      </span>
-
-      <span className="min-w-0 break-words text-right text-sm font-semibold text-neutral-900">
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function EmptyState({ message }: { message: string }) {
-  return (
-    <div className="flex min-h-[130px] items-center justify-center rounded-xl bg-neutral-50 p-4 text-center text-sm text-neutral-500">
-      {message}
-    </div>
-  );
-}
-
-function StatusBadge({ state }: { state: TableState }) {
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold"
-      style={{
-        backgroundColor: `${STATE_COLOR[state]}15`,
-        color: STATE_COLOR[state],
-      }}
+    <div
+      role="status"
+      className="flex min-h-[180px] min-w-0 flex-col items-center justify-center gap-3 rounded-xl bg-neutral-50 px-4 py-6 text-center"
     >
+      {loading ? (
+        <span
+          aria-hidden="true"
+          className="
+            h-6 w-6 shrink-0 animate-spin
+            rounded-full border-[3px]
+            border-solid border-brand-100
+            border-t-brand-500
+            motion-reduce:animate-none
+          "
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-muted"
+        >
+          <Icon name="tables" />
+        </div>
+      )}
+
+      <p className="!m-0 max-w-xs break-words text-sm leading-relaxed text-muted">
+        {message}
+      </p>
+    </div>
+  );
+}
+
+function StatusBadge({
+  state,
+}: {
+  state: TableState;
+}) {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-[11px] font-medium text-heading">
       <span
-        className="h-1.5 w-1.5 shrink-0 rounded-full"
-        style={{ backgroundColor: STATE_COLOR[state] }}
+        aria-hidden="true"
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={{
+          backgroundColor:
+            getTableStatusColor(state),
+        }}
       />
 
-      {STATE_LABEL[state]}
+      <span className="min-w-0 break-words">
+        {getTableStatusLabel(state)}
+      </span>
     </span>
   );
 }
 
+interface DistributionItem {
+  state: TableState;
+  label: string;
+  count: number;
+  color: string;
+}
 
-// Main dashboard
+interface TableDistributionProps {
+  data: DistributionItem[];
+  total: number;
+  occupancyRate: number | null;
+  ready: boolean;
+  loading: boolean;
+}
+
+function TableDistribution({
+  data,
+  total,
+  occupancyRate,
+  ready,
+  loading,
+}: TableDistributionProps) {
+  const chartData = data.filter(
+    (item) => item.count > 0
+  );
+
+  if (!ready) {
+    return (
+      <EmptyState
+        loading={loading}
+        message={
+          loading
+            ? "Loading table information..."
+            : "Complete table information is unavailable."
+        }
+      />
+    );
+  }
+
+  if (total === 0) {
+    return (
+      <EmptyState
+        message="No restaurant tables available."
+      />
+    );
+  }
+
+  return (
+    <div className="grid min-w-0 grid-cols-1 items-center gap-5 min-[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="relative h-[220px] min-w-0 sm:h-[250px]">
+        {chartData.length > 0 ? (
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+            minWidth={0}
+            debounce={100}
+          >
+            <PieChart>
+              <Pie
+                data={chartData}
+                dataKey="count"
+                nameKey="label"
+                cx="50%"
+                cy="50%"
+                innerRadius="66%"
+                outerRadius="86%"
+                paddingAngle={
+                  chartData.length > 1 ? 2 : 0
+                }
+                stroke="none"
+                isAnimationActive={false}
+              >
+                {chartData.map((item) => (
+                  <Cell
+                    key={item.state}
+                    fill={item.color}
+                  />
+                ))}
+              </Pie>
+
+              <Tooltip />
+            </PieChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="flex h-full items-center justify-center">
+            <div className="h-36 w-36 rounded-full border-[14px] border-neutral-100" />
+          </div>
+        )}
+
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-2xl font-semibold tabular-nums tracking-tight text-heading sm:text-3xl">
+            {formatNumber(occupancyRate, "%")}
+          </span>
+
+          <span className="mt-1 text-[11px] font-medium text-muted">
+            Occupancy
+          </span>
+
+          <span className="mt-1 text-[10px] tabular-nums text-muted">
+            {formatNumber(total)} tables
+          </span>
+        </div>
+      </div>
+
+      <div className="min-w-0 divide-y divide-neutral-100">
+        {data.map((item) => (
+          <div
+            key={item.state}
+            className="flex min-w-0 items-center justify-between gap-3 py-3"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: item.color,
+                }}
+              />
+
+              <span className="min-w-0 break-words text-xs leading-relaxed text-muted sm:text-sm">
+                {item.label}
+              </span>
+            </div>
+
+            <span className="shrink-0 text-sm font-semibold tabular-nums text-heading">
+              {formatNumber(item.count)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OperationMetric({
+  title,
+  value,
+  icon,
+  color,
+}: {
+  title: string;
+  value: number | null;
+  icon: IconName;
+  color: "red" | "amber";
+}) {
+  const colorClass =
+    color === "red"
+      ? "border-red-100 bg-red-50 text-red-700"
+      : "border-amber-100 bg-amber-50 text-amber-800";
+
+  return (
+    <div
+      className={`min-w-0 rounded-xl border p-4 ${colorClass}`}
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 break-words text-xs font-medium leading-relaxed">
+          {title}
+        </span>
+
+        <Icon
+          name={icon}
+          className="h-4 w-4 shrink-0"
+        />
+      </div>
+
+      <p className="!mb-0 !mt-3 break-words text-2xl font-semibold tabular-nums">
+        {formatNumber(value)}
+      </p>
+
+      <p className="!mb-0 !mt-1 text-[11px]">
+        {value === 1 ? "Table" : "Tables"}
+      </p>
+    </div>
+  );
+}
+
+interface OperationsOverviewProps {
+  serviceDue: number | null;
+  cleaningRequired: number | null;
+  attentionTables: RestaurantTable[];
+  ready: boolean;
+  loading: boolean;
+  connected: boolean;
+}
+
+function OperationsOverview({
+  serviceDue,
+  cleaningRequired,
+  attentionTables,
+  ready,
+  loading,
+  connected,
+}: OperationsOverviewProps) {
+  if (!ready) {
+    return (
+      <EmptyState
+        loading={loading}
+        message={
+          loading
+            ? "Loading table operations..."
+            : "Table operation information is unavailable."
+        }
+      />
+    );
+  }
+
+  const visibleTables =
+    attentionTables.slice(0, 4);
+
+  return (
+    <div className="min-w-0">
+      <div className="grid min-w-0 grid-cols-1 gap-3 min-[420px]:grid-cols-2">
+        <OperationMetric
+          title="Service required"
+          value={serviceDue}
+          icon="service"
+          color="red"
+        />
+
+        <OperationMetric
+          title="Cleaning required"
+          value={cleaningRequired}
+          icon="cleaning"
+          color="amber"
+        />
+      </div>
+
+      <div className="mt-5 min-w-0">
+        <h3 className="!m-0 text-xs font-semibold text-heading sm:text-sm">
+          Tables requiring attention
+        </h3>
+
+        {visibleTables.length === 0 ? (
+          <div className="mt-3 flex min-w-0 items-center gap-3 rounded-lg bg-neutral-50 p-3.5">
+            <span
+              aria-hidden="true"
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                connected
+                  ? "bg-green-100 text-green-700"
+                  : "bg-neutral-200 text-muted"
+              }`}
+            >
+              <Icon
+                name={
+                  connected
+                    ? "available"
+                    : "clock"
+                }
+                className="h-4 w-4"
+              />
+            </span>
+
+            <p className="!m-0 min-w-0 break-words text-xs leading-relaxed text-muted">
+              {connected
+                ? "No tables currently require attention."
+                : "No attention requests in the last received data."}
+            </p>
+          </div>
+        ) : (
+          <div className="mt-2 divide-y divide-neutral-100">
+            {visibleTables.map((table) => (
+              <div
+                key={table.id}
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-3"
+              >
+                <p className="!m-0 min-w-0 break-words text-sm font-medium text-heading">
+                  {getTableName(table)}
+                </p>
+
+                <StatusBadge
+                  state={table.state}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {attentionTables.length >
+          visibleTables.length && (
+          <p className="!mb-0 !mt-3 text-xs leading-relaxed text-muted">
+            Showing {visibleTables.length} of{" "}
+            {attentionTables.length} tables requiring
+            attention.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TablePreview({
+  table,
+}: {
+  table: RestaurantTable;
+}) {
+  const guests = isValidCount(
+    table.guestCount
+  )
+    ? table.guestCount
+    : null;
+
+  const capacity = isValidCapacity(
+    table.capacity
+  )
+    ? table.capacity
+    : null;
+
+  const overCapacity =
+    guests !== null &&
+    capacity !== null &&
+    guests > capacity;
+
+  const utilization =
+    guests !== null && capacity !== null
+      ? (guests / capacity) * 100
+      : null;
+
+  return (
+    <article className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white">
+      <div
+        aria-hidden="true"
+        className="h-1 shrink-0"
+        style={{
+          backgroundColor:
+            getTableStatusColor(table.state),
+        }}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">
+        <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <h3 className="!m-0 min-w-0 break-words text-sm font-semibold text-heading">
+            {getTableName(table)}
+          </h3>
+
+          <StatusBadge state={table.state} />
+        </header>
+
+        <div className="grid min-w-0 grid-cols-2 gap-2">
+          <div className="min-w-0 rounded-lg bg-neutral-50 p-3">
+            <p className="!m-0 text-[11px] font-medium text-muted">
+              Guests
+            </p>
+
+            <p className="!mb-0 !mt-1 break-words text-xl font-semibold tabular-nums text-heading">
+              {formatNumber(guests)}
+            </p>
+          </div>
+
+          <div className="min-w-0 rounded-lg bg-neutral-50 p-3">
+            <p className="!m-0 text-[11px] font-medium text-muted">
+              Seats
+            </p>
+
+            <p className="!mb-0 !mt-1 break-words text-xl font-semibold tabular-nums text-heading">
+              {formatNumber(capacity)}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-auto min-w-0">
+          <div className="flex min-w-0 items-center justify-between gap-3">
+            <span className="text-[11px] text-muted">
+              Seat utilization
+            </span>
+
+            <span
+              className={`text-xs font-medium tabular-nums ${
+                overCapacity
+                  ? "text-red-600"
+                  : "text-heading"
+              }`}
+            >
+              {formatNumber(utilization, "%")}
+            </span>
+          </div>
+
+          {utilization !== null && (
+            <div
+              role="progressbar"
+              aria-label={`Seat utilization for ${getTableName(
+                table
+              )}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.min(
+                100,
+                utilization
+              )}
+              aria-valuetext={`${formatNumber(
+                utilization,
+                "%"
+              )} of seating capacity`}
+              className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100"
+            >
+              <div
+                className={`h-full rounded-full ${
+                  overCapacity
+                    ? "bg-red-500"
+                    : "bg-brand-500"
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    utilization
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
+
+          {overCapacity && (
+            <p className="!mb-0 !mt-2 text-[11px] leading-relaxed text-red-600">
+              Seating capacity exceeded
+            </p>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function TableOverview({
+  tables,
+  ready,
+  loading,
+}: {
+  tables: RestaurantTable[];
+  ready: boolean;
+  loading: boolean;
+}) {
+  if (!ready) {
+    return (
+      <EmptyState
+        loading={loading}
+        message={
+          loading
+            ? "Loading restaurant tables..."
+            : "Restaurant table information is unavailable."
+        }
+      />
+    );
+  }
+
+  if (tables.length === 0) {
+    return (
+      <EmptyState
+        message="No restaurant tables available."
+      />
+    );
+  }
+
+  const visibleTables = tables.slice(
+    0,
+    MAX_TABLE_PREVIEW
+  );
+
+  return (
+    <>
+      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3 sm:gap-4">
+        {visibleTables.map((table) => (
+          <TablePreview
+            key={table.id}
+            table={table}
+          />
+        ))}
+      </div>
+
+      {tables.length > visibleTables.length && (
+        <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
+          <p className="!m-0 text-xs leading-relaxed text-muted">
+            Showing {visibleTables.length} of{" "}
+            {tables.length} restaurant tables.
+          </p>
+
+          <PageLink to="/floor">
+            View all tables
+          </PageLink>
+        </div>
+      )}
+    </>
+  );
+}
 
 export function Dashboard() {
   const { user } = useAuth();
@@ -389,7 +955,6 @@ export function Dashboard() {
   const {
     tables,
     layout,
-    alerts,
     summary,
     mappingComplete,
 
@@ -399,280 +964,280 @@ export function Dashboard() {
     serviceDueTables,
     attentionTables,
 
-    queue,
-    queueCount,
-    queueLoading,
-    queueError,
-    queueDetailsCurrent,
-    refreshQueue,
-
     ready,
     connected,
     loading,
-    refreshing,
     error,
     lastTableUpdateAt,
 
-    refresh,
     reconnect,
   } = useTables();
 
-  const [dining, setDining] =
-    useState<DiningAnalytics | null>(null);
+  // Refresh only shared restaurant data on this page.
+  const { refresh: refreshLive } = useLive();
 
-  const [hourly, setHourly] =
-    useState<HourlyAnalytics | null>(null);
+  const [refreshing, setRefreshing] =
+    useState(false);
 
-  const [analyticsLoading, setAnalyticsLoading] =
-    useState(true);
-
-  const [analyticsError, setAnalyticsError] =
+  const [refreshError, setRefreshError] =
     useState("");
 
-  const [refreshKey, setRefreshKey] =
-    useState(0);
+  const refreshLock = useRef(false);
 
+  const metricsReady =
+    ready && mappingComplete;
 
-  // Refresh historical reports without opening
-  // another WebSocket connection.
+  const initialLoading =
+    loading && !ready;
 
-  useEffect(() => {
-    let disposed = false;
-    let running = false;
+  const totalTables = metricsReady
+    ? tables.length
+    : null;
 
-    let controller: AbortController | null = null;
-
-    async function loadAnalytics() {
-      if (disposed || running) return;
-
-      running = true;
-
-      const request = new AbortController();
-      controller = request;
-
-      setAnalyticsLoading(true);
-      setAnalyticsError("");
-
-      const timeout = window.setTimeout(
-        () => request.abort(),
-        15000
-      );
-
-      try {
-        const [diningResult, hourlyResult] =
-          await Promise.allSettled([
-            api<unknown>(
-              "/api/analytics/dining-time?days=28",
-              { signal: request.signal }
-            ),
-
-            api<unknown>(
-              "/api/analytics/hourly?days=56",
-              { signal: request.signal }
-            ),
-          ]);
-
-        if (disposed) return;
-
-        const diningData =
-          diningResult.status === "fulfilled" &&
-          isDiningAnalytics(diningResult.value)
-            ? diningResult.value
-            : null;
-
-        const hourlyData =
-          hourlyResult.status === "fulfilled" &&
-          isHourlyAnalytics(hourlyResult.value)
-            ? hourlyResult.value
-            : null;
-
-        setDining(diningData);
-        setHourly(hourlyData);
-
-        if (!diningData || !hourlyData) {
-          setAnalyticsError(
-            "Some historical analytics are unavailable."
-          );
-        }
-      } catch {
-        if (!disposed) {
-          setAnalyticsError(
-            "Unable to load historical analytics."
-          );
-        }
-      } finally {
-        window.clearTimeout(timeout);
-        running = false;
-
-        if (!disposed) {
-          setAnalyticsLoading(false);
-        }
-      }
+  const totalGuests = useMemo(() => {
+    if (!metricsReady) {
+      return null;
     }
 
-    void loadAnalytics();
+    if (
+      !tables.every((table) =>
+        isValidCount(table.guestCount)
+      )
+    ) {
+      return null;
+    }
 
-    const timer = window.setInterval(
-      () => void loadAnalytics(),
-      60000
+    return tables.reduce(
+      (total, table) =>
+        total + table.guestCount,
+      0
     );
+  }, [tables, metricsReady]);
 
-    return () => {
-      disposed = true;
+  const totalCapacity = useMemo(() => {
+    if (!layout || !mappingComplete) {
+      return null;
+    }
 
-      controller?.abort();
+    if (
+      !layout.tables.every((table) =>
+        isValidCapacity(table.seats)
+      )
+    ) {
+      return null;
+    }
 
-      window.clearInterval(timer);
-    };
-  }, [refreshKey]);
-
-
-  // Queue estimates change as visits progress.
-
-  useEffect(() => {
-    void refreshQueue();
-
-    const timer = window.setInterval(
-      () => void refreshQueue(),
-      15000
+    return layout.tables.reduce(
+      (total, table) =>
+        total + table.seats,
+      0
     );
-
-    return () => window.clearInterval(timer);
-  }, [refreshQueue]);
-
-
-  // Restaurant metrics come from the live provider.
-
-  const metricsReady = ready && mappingComplete;
-
-  const totalGuests = useMemo(
-    () =>
-      tables.reduce(
-        (total, table) => total + table.guestCount,
-        0
-      ),
-    [tables]
-  );
-
-  const totalCapacity =
-    layout && mappingComplete
-      ? layout.tables.reduce(
-          (total, table) => total + table.seats,
-          0
-        )
-      : null;
+  }, [layout, mappingComplete]);
 
   const occupancyRate =
-    metricsReady ? summary.occupancyRate : null;
-
-  const seatUtilization =
-    metricsReady ? summary.seatUtilization : null;
-
-  const currentQueueEstimate =
-    connected && queueDetailsCurrent
-      ? queue
+    totalTables !== null &&
+    totalTables > 0
+      ? (
+          occupiedTables.length /
+          totalTables
+        ) * 100
       : null;
 
-  const statusDistribution = useMemo(
-    () =>
-      tableStates.map((state) => ({
+  const seatUtilization =
+    metricsReady &&
+    totalGuests !== null &&
+    totalCapacity !== null &&
+    totalCapacity > 0
+      ? (totalGuests / totalCapacity) * 100
+      : null;
+
+  const statusDistribution =
+    useMemo<DistributionItem[]>(() => {
+      return tableStates.map((state) => ({
         state,
-        label: STATE_LABEL[state],
+        label: getTableStatusLabel(state),
         count: summary.statusCounts[state],
-        color: STATE_COLOR[state],
-      })),
-    [summary.statusCounts]
-  );
-
-  const chartData = statusDistribution.filter(
-    (item) => item.count > 0
-  );
-
-  const activeAlerts = useMemo(
-    () =>
-      alerts
-        .filter((alert) => !alert.resolved)
-        .sort(
-          (a, b) =>
-            (Date.parse(b.ts) || 0) -
-            (Date.parse(a.ts) || 0)
-        ),
-    [alerts]
-  );
-
-  const hourlyChartData = useMemo(() => {
-    if (!hourly) return [];
-
-    return hourly.hours
-      .filter((hour) =>
-        Number.isFinite(hourly.overall[String(hour)])
-      )
-      .map((hour) => ({
-        hour: formatHour(hour),
-        occupied: hourly.overall[String(hour)],
+        color: getTableStatusColor(state),
       }));
-  }, [hourly]);
+    }, [summary.statusCounts]);
 
-  const hasDiningHistory =
-    dining !== null && dining.count > 0;
+  const distributionComplete =
+    metricsReady &&
+    statusDistribution.every((item) =>
+      isValidCount(item.count)
+    ) &&
+    statusDistribution.reduce(
+      (total, item) => total + item.count,
+      0
+    ) === tables.length;
 
-  const busy = refreshing || analyticsLoading;
+  const metrics: MetricCardProps[] = [
+    {
+      label: "Total tables",
 
+      value: formatNumber(totalTables),
 
-  function handleRefresh() {
-    if (refreshing) return;
+      description:
+        totalCapacity !== null
+          ? `${formatNumber(
+              totalCapacity
+            )} total seats`
+          : "Seating capacity unavailable",
 
-    void refresh();
-    setRefreshKey((previous) => previous + 1);
+      icon: "tables",
+      color: "brand",
+    },
+
+    {
+      label: "Occupied tables",
+
+      value: formatNumber(
+        metricsReady
+          ? occupiedTables.length
+          : null
+      ),
+
+      description:
+        totalTables !== null
+          ? `Out of ${formatNumber(
+              totalTables
+            )} restaurant tables`
+          : "Table information unavailable",
+
+      icon: "occupied",
+      color: "purple",
+    },
+
+    {
+      label: "Available tables",
+
+      value: formatNumber(
+        metricsReady
+          ? availableTables.length
+          : null
+      ),
+
+      description:
+        "Tables available for seating",
+
+      icon: "available",
+      color: "green",
+    },
+
+    {
+      label: "Current guests",
+
+      value: formatNumber(totalGuests),
+
+      description:
+        totalCapacity !== null
+          ? `${formatNumber(
+              totalCapacity
+            )} total seating capacity`
+          : "Seating capacity unavailable",
+
+      icon: "guests",
+      color: "blue",
+    },
+
+    {
+      label: "Table occupancy",
+
+      value: formatNumber(
+        occupancyRate,
+        "%"
+      ),
+
+      description:
+        "Occupied tables as a share of all tables",
+
+      icon: "occupancy",
+      color: "brand",
+    },
+
+    {
+      label: "Seat utilization",
+
+      value: formatNumber(
+        seatUtilization,
+        "%"
+      ),
+
+      description:
+        "Current guests against total seating capacity",
+
+      icon: "guests",
+      color: "neutral",
+    },
+  ];
+
+  async function handleRefresh() {
+    if (refreshLock.current) return;
+
+    refreshLock.current = true;
+
+    setRefreshing(true);
+    setRefreshError("");
+
+    try {
+      await refreshLive();
+    } catch {
+      setRefreshError(
+        "Unable to refresh restaurant information. Please try again."
+      );
+    } finally {
+      refreshLock.current = false;
+      setRefreshing(false);
+    }
   }
 
-
   return (
-    <main className="!m-0 mx-auto w-full min-w-0 !max-w-none space-y-5 !p-0">
-
-      {/* Dashboard heading */}
-
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="!m-0 text-[11px] font-semibold uppercase tracking-wider text-orange-600">
-            Restaurant workspace
-          </p>
-
-          <h1 className="!mb-0 !mt-1 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
+    <main className="!m-0 w-full min-w-0 !max-w-none space-y-5 !p-0 sm:space-y-6">
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="!m-0 break-words text-2xl font-semibold tracking-tight text-heading sm:text-3xl">
             Dashboard
           </h1>
 
-          <p className="!mb-0 !mt-2 text-sm text-neutral-500">
-            Welcome, {user?.username ?? "Manager"}.
-            Here is your restaurant's current activity.
+          <p className="!mb-0 !mt-2 break-words text-sm leading-relaxed text-muted">
+            {user?.username
+              ? `Welcome, ${user.username}. `
+              : ""}
+
+            Here's an overview of your restaurant.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
           <span
             role="status"
-            className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold ${
+            className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 text-xs font-medium ${
               connected
-                ? "bg-green-50 text-green-700"
-                : "bg-amber-50 text-amber-700"
+                ? "border-green-100 bg-green-50 text-green-700"
+                : "border-amber-100 bg-amber-50 text-amber-700"
             }`}
           >
             <span
-              className={`h-2 w-2 rounded-full ${
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full ${
                 connected
                   ? "bg-green-500"
                   : "bg-amber-500"
               }`}
             />
 
-            {connected ? "Live updates" : "Disconnected"}
+            {connected
+              ? "Live updates"
+              : loading
+                ? "Connecting..."
+                : "Disconnected"}
           </span>
 
-          {!connected && (
+          {!connected && !loading && (
             <button
               type="button"
               onClick={reconnect}
-              className={refreshClass}
+              className={buttonClass}
             >
               Reconnect
             </button>
@@ -680,742 +1245,164 @@ export function Dashboard() {
 
           <button
             type="button"
-            disabled={busy}
-            onClick={handleRefresh}
-            className={refreshClass}
+            disabled={
+              refreshing || initialLoading
+            }
+            aria-busy={refreshing}
+            onClick={() => void handleRefresh()}
+            className={buttonClass}
           >
             <Icon
               name="refresh"
-              className={`h-4 w-4 ${
-                busy ? "animate-spin" : ""
+              className={`h-4 w-4 shrink-0 ${
+                refreshing
+                  ? "animate-spin motion-reduce:animate-none"
+                  : ""
               }`}
             />
 
-            {busy ? "Refreshing..." : "Refresh"}
+            {refreshing
+              ? "Refreshing..."
+              : "Refresh"}
           </button>
         </div>
       </header>
 
-
-      {/* Connection and data integrity warnings */}
-
-      {error && (
+      {(error || refreshError) && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          className="flex min-w-0 items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm leading-relaxed text-red-700"
         >
-          {error}
+          <Icon
+            name="alert"
+            className="mt-0.5 h-5 w-5 shrink-0"
+          />
+
+          <p className="!m-0 min-w-0 break-words">
+            {refreshError ||
+              "Unable to update restaurant information."}
+          </p>
         </div>
       )}
 
-      {!connected && (
+      {!connected && ready && (
         <div
           role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
+          className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800 sm:text-sm"
         >
-          Live updates are unavailable. Displayed information
-          may be outdated.
+          Live updates are unavailable. Showing the
+          latest received restaurant information.
         </div>
       )}
 
       {ready && !mappingComplete && (
         <div
           role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
+          className="rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800 sm:text-sm"
         >
-          Restaurant layout mapping is incomplete.
-          Aggregate metrics are temporarily unavailable.
+          Some restaurant table information is
+          unavailable. Complete statistics cannot
+          be displayed right now.
         </div>
       )}
 
+      <section
+        aria-label="Restaurant overview"
+        aria-busy={initialLoading}
+        className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-stretch gap-3 sm:gap-4"
+      >
+        {metrics.map((metric) => (
+          <MetricCard
+            key={metric.label}
+            {...metric}
+            loading={initialLoading}
+          />
+        ))}
+      </section>
 
-      {/* Compact responsive statistics */}
-
-      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
-
-        <MetricCard
-          label="Occupied tables"
-          value={
-            metricsReady
-              ? String(occupiedTables.length)
-              : "—"
-          }
-          description={
-            metricsReady
-              ? `${tables.length} total restaurant tables`
-              : "Awaiting table information"
-          }
-          icon="tables"
-          color="#f36b36"
-        />
-
-        <MetricCard
-          label="Current guests"
-          value={
-            metricsReady
-              ? String(totalGuests)
-              : "—"
-          }
-          description={
-            totalCapacity !== null
-              ? `${totalCapacity} total seats`
-              : "Seating capacity unavailable"
-          }
-          icon="guests"
-          color="#2563eb"
-        />
-
-        <MetricCard
-          label="Table occupancy"
-          value={formatNumber(occupancyRate, "%")}
-          description={
-            seatUtilization !== null
-              ? `${formatNumber(seatUtilization, "%")} seat utilization`
-              : "Utilization unavailable"
-          }
-          icon="occupancy"
-          color="#16a34a"
-        />
-
-        <MetricCard
-          label="Waiting queue"
-          value={ready ? String(queueCount) : "—"}
-          description="Latest received queue count"
-          icon="queue"
-          color="#9333ea"
-        />
-
-      </div>
-
-
-      {/* Table occupancy and queue information */}
-
-      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 2xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Panel
-          title="Live Table Status"
-          description="Current restaurant table distribution"
+          title="Live table status"
+          description="Current distribution of restaurant tables"
           action={
             <PageLink to="/floor">
-              Live floor
+              Live Floor
             </PageLink>
           }
         >
-          {!metricsReady ? (
-            <EmptyState
-              message={
-                loading
-                  ? "Loading table information..."
-                  : "Complete table information is unavailable."
-              }
-            />
-          ) : (
-            <div className="grid min-w-0 grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-
-              <div className="relative h-[210px] min-w-0">
-
-                {chartData.length > 0 ? (
-                  <ResponsiveContainer
-                    width="100%"
-                    height="100%"
-                  >
-                    <PieChart>
-                      <Pie
-                        data={chartData}
-                        dataKey="count"
-                        nameKey="label"
-                        innerRadius="62%"
-                        outerRadius="85%"
-                        paddingAngle={2}
-                        stroke="none"
-                        isAnimationActive={false}
-                      >
-                        {chartData.map((item) => (
-                          <Cell
-                            key={item.state}
-                            fill={item.color}
-                          />
-                        ))}
-                      </Pie>
-
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-full items-center justify-center">
-                    <div className="h-36 w-36 rounded-full border-[14px] border-neutral-100" />
-                  </div>
-                )}
-
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-3xl font-bold text-neutral-900">
-                    {tables.length}
-                  </span>
-
-                  <span className="text-xs text-neutral-500">
-                    Total tables
-                  </span>
-                </div>
-
-              </div>
-
-              <div className="space-y-3">
-                {statusDistribution.map((item) => (
-                  <div
-                    key={item.state}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: item.color }}
-                      />
-
-                      <span className="text-xs text-neutral-600">
-                        {item.label}
-                      </span>
-                    </div>
-
-                    <span className="text-sm font-semibold">
-                      {item.count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-            </div>
-          )}
+          <TableDistribution
+            data={statusDistribution}
+            total={totalTables ?? 0}
+            occupancyRate={occupancyRate}
+            ready={distributionComplete}
+            loading={initialLoading}
+          />
         </Panel>
 
-
         <Panel
-          title="Queue Intelligence"
-          description="Guest waiting and availability estimates"
+          title="Service & cleaning"
+          description="Current restaurant operation requirements"
           action={
-            <PageLink to="/queue">
-              View queue
+            <PageLink to="/floor">
+              Manage tables
             </PageLink>
           }
         >
-          <div className="rounded-xl bg-orange-50 p-4">
-            <p className="!m-0 text-xs font-medium text-orange-700">
-              Guests waiting
-            </p>
-
-            <p className="!mb-0 !mt-2 text-3xl font-bold text-orange-700">
-              {ready ? queueCount : "—"}
-            </p>
-          </div>
-
-          <div className="mt-3 divide-y divide-neutral-100">
-            <DetailRow
-              label="Available tables"
-              value={
-                metricsReady
-                  ? availableTables.length
-                  : "—"
-              }
-            />
-
-            <DetailRow
-              label="Next free table"
-              value={
-                currentQueueEstimate?.next_free_table ??
-                "—"
-              }
-            />
-
-            <DetailRow
-              label="Estimated availability"
-              value={formatNumber(
-                currentQueueEstimate?.eta_minutes,
-                " min"
-              )}
-            />
-          </div>
-
-          {queueLoading && (
-            <p className="!m-0 mt-2 text-xs text-neutral-400">
-              Updating queue estimates...
-            </p>
-          )}
-
-          {queueError && (
-            <p role="alert" className="text-xs text-red-600">
-              {queueError}
-            </p>
-          )}
-
-          <p className="!mb-0 !mt-3 text-[11px] leading-relaxed text-neutral-400">
-            Estimates are calculated by the backend and
-            are not guaranteed waiting times.
-          </p>
+          <OperationsOverview
+            ready={ready}
+            loading={initialLoading}
+            connected={connected}
+            serviceDue={
+              ready
+                ? serviceDueTables.length
+                : null
+            }
+            cleaningRequired={
+              ready
+                ? cleaningTables.length
+                : null
+            }
+            attentionTables={attentionTables}
+          />
         </Panel>
-
       </div>
-
-
-      {/* Historical analytics */}
-
-      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-
-        <Panel
-          title="Hourly Occupancy"
-          description="Average occupied tables by hour — last 56 days"
-          action={
-            <PageLink to="/analytics">
-              View analytics
-            </PageLink>
-          }
-        >
-          {hourlyChartData.length === 0 ? (
-            <EmptyState
-              message={
-                analyticsLoading
-                  ? "Loading occupancy history..."
-                  : "No historical occupancy records available."
-              }
-            />
-          ) : (
-            <>
-              <div className="h-[240px] w-full min-w-0">
-                <ResponsiveContainer
-                  width="100%"
-                  height="100%"
-                >
-                  <BarChart
-                    data={hourlyChartData}
-                    margin={{
-                      top: 8,
-                      right: 8,
-                      bottom: 0,
-                      left: 0,
-                    }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      vertical={false}
-                      stroke="#eeeeee"
-                    />
-
-                    <XAxis
-                      dataKey="hour"
-                      tick={{
-                        fontSize: 10,
-                        fill: "#737373",
-                      }}
-                      tickLine={false}
-                      axisLine={false}
-                      minTickGap={16}
-                    />
-
-                    <YAxis
-                      width={34}
-                      tick={{
-                        fontSize: 10,
-                        fill: "#737373",
-                      }}
-                      tickLine={false}
-                      axisLine={false}
-                      domain={[0, "auto"]}
-                    />
-
-                    <Tooltip
-                      cursor={{ fill: "#fff7ed" }}
-                    />
-
-                    <Bar
-                      dataKey="occupied"
-                      name="Average occupied tables"
-                      fill="#f36b36"
-                      radius={[5, 5, 0, 0]}
-                      maxBarSize={35}
-                      isAnimationActive={false}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              <p className="!mb-0 !mt-3 text-xs text-neutral-500">
-                Historical busiest hour:{" "}
-                <strong className="text-neutral-900">
-                  {hourly?.busiest_hour != null
-                    ? formatHour(hourly.busiest_hour)
-                    : "Unavailable"}
-                </strong>
-              </p>
-            </>
-          )}
-        </Panel>
-
-
-        <Panel
-          title="Dining Performance"
-          description="Completed dining visits — last 28 days"
-        >
-          <div className="rounded-xl bg-neutral-50 p-4">
-            <div className="flex items-center gap-2 text-neutral-500">
-              <Icon
-                name="clock"
-                className="h-4 w-4"
-              />
-
-              <span className="text-xs">
-                Average dining duration
-              </span>
-            </div>
-
-            <p className="!mb-0 !mt-3 text-3xl font-bold">
-              {hasDiningHistory
-                ? formatNumber(dining.mean, " min")
-                : "—"}
-            </p>
-          </div>
-
-          <div className="mt-3 divide-y divide-neutral-100">
-            <DetailRow
-              label="Median dining duration"
-              value={
-                hasDiningHistory
-                  ? formatNumber(dining.median, " min")
-                  : "—"
-              }
-            />
-
-            <DetailRow
-              label="90th percentile"
-              value={
-                hasDiningHistory
-                  ? formatNumber(dining.p90, " min")
-                  : "—"
-              }
-            />
-
-            <DetailRow
-              label="Recorded visits"
-              value={formatNumber(dining?.count)}
-            />
-          </div>
-
-          {!hasDiningHistory && (
-            <p className="!mb-0 !mt-3 text-xs text-neutral-400">
-              {analyticsLoading
-                ? "Loading dining statistics..."
-                : "Insufficient recorded dining history."}
-            </p>
-          )}
-        </Panel>
-
-      </div>
-
-      {analyticsError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700"
-        >
-          {analyticsError}
-        </div>
-      )}
-
-
-      {/* Live restaurant table preview */}
 
       <Panel
-        title="Restaurant Tables"
-        description="Latest table states and waiter assignments"
+        title="Restaurant tables"
+        description="A quick overview of current table activity"
         action={
           <PageLink to="/floor">
-            Manage tables
+            View Live Floor
           </PageLink>
         }
       >
-        {!ready ? (
-          <EmptyState message="Waiting for restaurant data..." />
-        ) : tables.length === 0 ? (
-          <EmptyState message="No table records received." />
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-
-            {tables.slice(0, 12).map((table) => (
-              <article
-                key={table.id}
-                className="min-w-0 overflow-hidden rounded-xl border border-neutral-200"
-              >
-                <div
-                  className="h-1"
-                  style={{
-                    backgroundColor: STATE_COLOR[table.state],
-                  }}
-                />
-
-                <div className="space-y-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="!m-0 text-sm font-semibold">
-                      {table.name ?? table.id}
-                    </h3>
-
-                    <StatusBadge state={table.state} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg bg-neutral-50 p-3">
-                      <p className="!m-0 text-[11px] text-neutral-500">
-                        Guests
-                      </p>
-
-                      <p className="!mb-0 !mt-1 text-lg font-bold">
-                        {table.guestCount}
-                      </p>
-                    </div>
-
-                    <div className="rounded-lg bg-neutral-50 p-3">
-                      <p className="!m-0 text-[11px] text-neutral-500">
-                        Seats
-                      </p>
-
-                      <p className="!mb-0 !mt-1 text-lg font-bold">
-                        {table.capacity ?? "—"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <DetailRow
-                    label="Waiter"
-                    value={
-                      table.waiter === undefined
-                        ? "Unavailable"
-                        : table.waiter ?? "Unassigned"
-                    }
-                  />
-                </div>
-              </article>
-            ))}
-
-          </div>
-        )}
-
-        {tables.length > 12 && (
-          <p className="!mb-0 !mt-4 text-xs text-neutral-500">
-            Showing 12 of {tables.length} tables.
-            Open Live Floor to see all tables.
-          </p>
-        )}
+        <TableOverview
+          tables={tables}
+          ready={ready}
+          loading={initialLoading}
+        />
       </Panel>
 
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1 py-1 text-xs leading-relaxed text-muted">
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon
+            name="clock"
+            className="h-4 w-4 shrink-0"
+          />
 
-      {/* Service operations and active notifications */}
-
-      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
-
-        <Panel
-          title="Service & Cleaning"
-          description="Tables requiring immediate attention"
-          action={
-            <PageLink to="/floor">
-              Manage tasks
-            </PageLink>
-          }
-        >
-          <div className="grid grid-cols-2 gap-3">
-
-            <div className="rounded-xl bg-red-50 p-4">
-              <p className="!m-0 text-xs font-medium text-red-600">
-                Service required
-              </p>
-
-              <p className="!mb-0 !mt-2 text-2xl font-bold text-red-700">
-                {ready ? serviceDueTables.length : "—"}
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-amber-50 p-4">
-              <p className="!m-0 text-xs font-medium text-amber-700">
-                Cleaning required
-              </p>
-
-              <p className="!mb-0 !mt-2 text-2xl font-bold text-amber-700">
-                {ready ? cleaningTables.length : "—"}
-              </p>
-            </div>
-
-          </div>
-
-          <div className="mt-4">
-            {!ready ? (
-              <EmptyState message="Waiting for service information..." />
-            ) : attentionTables.length === 0 ? (
-              <EmptyState message="No tables currently require attention." />
-            ) : (
-              <div className="divide-y divide-neutral-100">
-                {attentionTables.slice(0, 6).map((table) => (
-                  <div
-                    key={table.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="!m-0 text-sm font-semibold">
-                        {table.name ?? table.id}
-                      </p>
-
-                      <p className="!mb-0 !mt-1 text-xs text-neutral-500">
-                        {table.waiter === undefined
-                          ? "Waiter information unavailable"
-                          : table.waiter
-                            ? `Waiter: ${table.waiter}`
-                            : "No assigned waiter"}
-                      </p>
-                    </div>
-
-                    <StatusBadge state={table.state} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Panel>
-
-
-        <Panel
-          title="Live Notifications"
-          description="Latest active restaurant alerts"
-          action={
-            <PageLink to="/notifications">
-              View all
-            </PageLink>
-          }
-        >
-          {!ready ? (
-            <EmptyState message="Waiting for notification data..." />
-          ) : activeAlerts.length === 0 ? (
-            <EmptyState message="No active notifications received." />
-          ) : (
-            <div className="space-y-3">
-              {activeAlerts.slice(0, 5).map((alert) => (
-                <article
-                  key={alert.id}
-                  className="flex items-start gap-3 rounded-xl border border-neutral-100 p-3"
-                >
-                  <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                      alert.level === "critical"
-                        ? "bg-red-50 text-red-600"
-                        : alert.level === "warning"
-                          ? "bg-amber-50 text-amber-600"
-                          : "bg-blue-50 text-blue-600"
-                    }`}
-                  >
-                    <Icon name="alert" />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="!m-0 text-sm font-semibold capitalize">
-                      {alert.type.replace(/[_-]+/g, " ")}
-                    </p>
-
-                    <p className="!mb-0 !mt-1 break-words text-xs leading-relaxed text-neutral-600">
-                      {alert.message}
-                    </p>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-neutral-400">
-                      {alert.table_id && (
-                        <span>{alert.table_id}</span>
-                      )}
-
-                      <span>{formatTime(alert.ts)}</span>
-
-                      <span className="capitalize">
-                        {alert.level}
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </Panel>
-
-      </div>
-
-
-      {/* Quick workspace navigation */}
-
-      <Panel
-        title="Quick Access"
-        description="Open your restaurant management tools"
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            {
-              title: "Live Floor",
-              description: "Manage restaurant tables",
-              path: "/floor",
-              icon: "tables" as const,
-            },
-            {
-              title: "Spatial Intelligence",
-              description: "Interactive 3D restaurant",
-              path: "/spatial",
-              icon: "occupancy" as const,
-            },
-            {
-              title: "Team Management",
-              description: "Staff and assignments",
-              path: "/team",
-              icon: "guests" as const,
-            },
-            {
-              title: "Analytics",
-              description: "Restaurant performance",
-              path: "/analytics",
-              icon: "clock" as const,
-            },
-          ].map((item) => (
-            <Link
-              key={item.path}
-              to={item.path}
-              className="group flex min-w-0 items-center gap-3 rounded-xl border border-neutral-200 p-3 !no-underline transition-colors hover:border-orange-300 hover:bg-orange-50"
-            >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-                <Icon name={item.icon} />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="!m-0 text-sm font-semibold !text-neutral-900">
-                  {item.title}
-                </p>
-
-                <p className="!mb-0 !mt-1 text-[11px] text-neutral-500">
-                  {item.description}
-                </p>
-              </div>
-
-              <Icon
-                name="arrow"
-                className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-orange-600"
-              />
-            </Link>
-          ))}
+          <span className="min-w-0 break-words">
+            Last table update:{" "}
+            {formatTime(lastTableUpdateAt)}
+          </span>
         </div>
-      </Panel>
 
-
-      {/* Last received backend update */}
-
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 text-xs text-neutral-400">
-        <span>
-          Last table update: {formatTime(lastTableUpdateAt)}
-        </span>
-
-        <span>
-          TableSense Restaurant Intelligence
-        </span>
+        <PageLink to="/analytics">
+          View detailed analytics
+        </PageLink>
       </div>
-
     </main>
   );
 }
-
-// Preserve compatibility with existing AppRoutes imports.
 
 export { Dashboard as Overview };
 

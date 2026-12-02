@@ -1,4 +1,4 @@
-﻿import { Component, type ReactNode, type ErrorInfo } from "react";
+﻿import { Component, type ReactNode } from "react";
 
 import AuthLogo from "../auth/AuthLogo";
 import Button from "../ui/Button";
@@ -21,22 +21,11 @@ class ErrorBoundary extends Component<
   };
 
   static getDerivedStateFromError(): ErrorBoundaryState {
-    return {
-      hasError: true,
-    };
-  }
-
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    if (import.meta.env.DEV) {
-      console.error("TableSense application error:", error);
-      console.error("Component stack:", errorInfo.componentStack);
-    }
+    return { hasError: true };
   }
 
   handleRetry = () => {
-    this.setState({
-      hasError: false,
-    });
+    this.setState({ hasError: false });
   };
 
   handleReload = () => {
@@ -53,39 +42,27 @@ class ErrorBoundary extends Component<
     }
 
     return (
-      <main
-        role="alert"
-        className="
-          flex min-h-screen flex-col items-center
-          justify-center gap-8 bg-white px-6 py-12
-        "
-      >
+      <main className="flex min-h-screen min-h-[100dvh] w-full flex-col items-center justify-center gap-8 bg-white px-4 py-8 sm:px-6 sm:py-12">
         <AuthLogo />
 
-        <div className="flex w-full max-w-md flex-col items-center gap-5 text-center">
-          <div
-            className="
-              flex h-24 w-24 items-center justify-center
-              rounded-3xl bg-brand-50 text-brand-500
-            "
-          >
+        <section
+          role="alert"
+          className="flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-center sm:max-w-md sm:gap-5"
+        >
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 sm:h-20 sm:w-20">
             <WarningIcon />
           </div>
 
-          <span className="text-xs font-semibold tracking-widest text-brand-700">
-            APPLICATION ERROR
-          </span>
-
-          <h1 className="m-0 text-3xl font-bold tracking-tight text-heading">
+          <h1 className="m-0 text-2xl font-bold tracking-tight text-heading sm:text-3xl">
             Something went wrong
           </h1>
 
-          <p className="m-0 text-sm leading-relaxed text-muted">
-            TableSense encountered an unexpected problem.
-            Try again or reload the application to continue.
+          <p className="m-0 max-w-sm text-sm leading-relaxed text-muted">
+            We couldn't load this page. Please try again or refresh
+            the application.
           </p>
 
-          <div className="mt-3 flex w-full flex-col gap-3">
+          <div className="mt-2 grid w-full grid-cols-1 gap-3 sm:mt-3 sm:grid-cols-2">
             <Button
               type="button"
               variant="primary"
@@ -103,15 +80,15 @@ class ErrorBoundary extends Component<
               fullWidth
               onClick={this.handleReload}
             >
-              Reload application
+              Reload page
             </Button>
           </div>
 
           <p className="m-0 text-xs leading-relaxed text-muted">
-            If the issue continues, please contact your
-            restaurant administrator.
+            If the problem continues, contact your restaurant
+            administrator.
           </p>
-        </div>
+        </section>
       </main>
     );
   }
@@ -120,7 +97,7 @@ class ErrorBoundary extends Component<
 function WarningIcon() {
   return (
     <svg
-      className="h-12 w-12"
+      className="h-8 w-8 sm:h-10 sm:w-10"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

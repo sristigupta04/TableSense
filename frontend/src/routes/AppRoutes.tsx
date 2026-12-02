@@ -1,9 +1,5 @@
 ﻿import { lazy, Suspense } from "react";
-import {
-  Navigate,
-  Route,
-  Routes,
-} from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 
 import { useAuth } from "../hooks/useAuth";
 
@@ -15,9 +11,15 @@ import DashboardLayout from "../layouts/DashboardLayout";
 import ErrorBoundary from "../components/common/ErrorBoundary";
 import PageLoader from "../components/common/PageLoader";
 
+// Authentication pages
 const Login = lazy(() => import("../pages/auth/Login"));
 const Register = lazy(() => import("../pages/auth/Register"));
 
+const OAuthComplete = lazy(
+  () => import("../pages/auth/OAuthComplete")
+);
+
+// Restaurant workspace
 const Overview = lazy(
   () => import("../pages/dashboard/Overview")
 );
@@ -33,21 +35,19 @@ const SpatialView = lazy(
 const Analytics = lazy(() => import("../pages/Analytics"));
 const Settings = lazy(() => import("../pages/Settings"));
 const Waiter = lazy(() => import("../pages/Waiter"));
-
 const Queue = lazy(() => import("../pages/Queue"));
-
-const Notifications = lazy(
-  () => import("../pages/Notifications")
-);
+const Notifications = lazy(() => import("../pages/Notifications"));
 
 const TeamManagement = lazy(
   () => import("../pages/management/TeamManagement")
 );
 
+// Account pages
 const Profile = lazy(
   () => import("../pages/account/Profile")
 );
 
+// Error pages
 const NotFound = lazy(
   () => import("../pages/errors/NotFound")
 );
@@ -60,6 +60,8 @@ const ServerError = lazy(
   () => import("../pages/errors/ServerError")
 );
 
+
+// Open the correct workspace based on the user's role.
 function HomeRoute() {
   const { user, ready } = useAuth();
 
@@ -82,98 +84,92 @@ function HomeRoute() {
   return <Navigate to="/unauthorized" replace />;
 }
 
+
 export function AppRoutes() {
   return (
     <ErrorBoundary>
       <Suspense fallback={<PageLoader />}>
         <Routes>
 
-          {/* Public authentication */}
+          {/* Login and invitation-based registration */}
 
           <Route element={<PublicRoute />}>
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
           </Route>
 
-          {/* Protected restaurant workspace */}
+          {/* OAuth callback supports both login and account linking. */}
+
+          <Route
+            path="/auth/social/complete"
+            element={<OAuthComplete />}
+          />
+
+          {/* Authenticated restaurant workspace */}
 
           <Route element={<ProtectedRoute />}>
             <Route element={<DashboardLayout />}>
+
               <Route index element={<HomeRoute />} />
 
-              {/* Manager-only pages */}
+              {/* Manager workspace */}
 
               <Route
-                element={
-                  <RoleRoute allowedRoles={["manager"]} />
-                }
+                element={<RoleRoute allowedRoles={["manager"]} />}
               >
+
                 <Route
                   path="dashboard"
                   element={<Navigate to="/" replace />}
                 />
 
-                <Route
-                  path="floor"
-                  element={<LiveFloor />}
-                />
+                <Route path="floor" element={<LiveFloor />} />
 
-                <Route
-                  path="spatial"
-                  element={<SpatialView />}
-                />
+                <Route path="spatial" element={<SpatialView />} />
 
-                <Route
-                  path="queue"
-                  element={<Queue />}
-                />
+                <Route path="queue" element={<Queue />} />
 
                 <Route
                   path="notifications"
                   element={<Notifications />}
                 />
 
-                <Route
-                  path="analytics"
-                  element={<Analytics />}
-                />
+                <Route path="analytics" element={<Analytics />} />
 
-                <Route
-                  path="team"
-                  element={<TeamManagement />}
-                />
+                <Route path="team" element={<TeamManagement />} />
 
-                <Route
-                  path="settings"
-                  element={<Settings />}
-                />
+                <Route path="settings" element={<Settings />} />
+
               </Route>
 
-              {/* Shared account and waiter workspace */}
+              {/* Shared manager and waiter pages */}
 
               <Route
                 element={
-                  <RoleRoute
-                    allowedRoles={["manager", "waiter"]}
-                  />
+                  <RoleRoute allowedRoles={["manager", "waiter"]} />
                 }
               >
+
+                <Route path="waiter" element={<Waiter />} />
+
+                <Route path="profile" element={<Profile />} />
+
                 <Route
-                  path="waiter"
-                  element={<Waiter />}
+                  path="account/activity"
+                  element={<Profile />}
                 />
 
                 <Route
-                  path="profile"
+                  path="account/security"
                   element={<Profile />}
                 />
-                <Route path="account/activity" element={<Profile />} />
-                <Route path="account/security" element={<Profile />} />
+
               </Route>
+
             </Route>
           </Route>
 
-          {/* Error pages */}
+          {/* Application error pages */}
 
           <Route
             path="/unauthorized"

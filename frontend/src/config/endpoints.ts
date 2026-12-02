@@ -1,25 +1,29 @@
 ﻿import { env } from "./env";
 
-const base = env.API_BASE_URL;
+const base = env.API_BASE_URL.replace(/\/+$/, "");
 
-const tablePath = (tableId: string) =>
-  `${base}/tables/${encodeURIComponent(tableId)}`;
+function apiPath(path: string): string {
+  return `${base}/${path.replace(/^\/+/, "")}`;
+}
+
+function tablePath(tableId: string): string {
+  return apiPath(`tables/${encodeURIComponent(tableId)}`);
+}
 
 export const endpoints = {
-
-  health: `${base}/health`,
+  health: apiPath("health"),
 
   auth: {
-    login: `${base}/login`,
-    me: `${base}/me`,
+    login: apiPath("login"),
+    me: apiPath("me"),
   },
 
   restaurant: {
-    layout: `${base}/layout`,
-    tables: `${base}/tables`,
-    queue: `${base}/queue`,
-    alerts: `${base}/alerts`,
-    waiters: `${base}/waiters`,
+    layout: apiPath("layout"),
+    tables: apiPath("tables"),
+    queue: apiPath("queue"),
+    alerts: apiPath("alerts"),
+    waiters: apiPath("waiters"),
   },
 
   tables: {
@@ -37,21 +41,21 @@ export const endpoints = {
   },
 
   analytics: {
-    diningTime: `${base}/analytics/dining-time`,
-    hourly: `${base}/analytics/hourly`,
-    staffing: `${base}/analytics/staffing`,
-    series: `${base}/analytics/series`,
-    tablePerformance: `${base}/analytics/table-performance`,
+    diningTime: apiPath("analytics/dining-time"),
+    hourly: apiPath("analytics/hourly"),
+    staffing: apiPath("analytics/staffing"),
+    series: apiPath("analytics/series"),
+    tablePerformance: apiPath("analytics/table-performance"),
   },
 
-  settings: `${base}/settings`,
+  settings: apiPath("settings"),
 
   push: {
-    publicKey: `${base}/push/vapid-public-key`,
-    subscribe: `${base}/push/subscribe`,
+    publicKey: apiPath("push/vapid-public-key"),
+    subscribe: apiPath("push/subscribe"),
   },
 
   websocket: "/ws",
 } as const;
 
-export default endpoints; 
+export default endpoints;

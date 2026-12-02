@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useId, useRef, useState } from "react";
 
 import Button from "../ui/Button";
 
@@ -26,6 +26,9 @@ function ConfirmDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const submittingRef = useRef(false);
 
+  const titleId = useId();
+  const messageId = useId();
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -39,17 +42,15 @@ function ConfirmDialog({
     if (open && !dialog.open) {
       setError("");
       dialog.showModal();
-    }
-
-    if (!open && dialog.open) {
+    } else if (!open && dialog.open) {
       dialog.close();
     }
   }, [open]);
 
   function handleCancel() {
-    if (!submittingRef.current) {
-      onCancel();
-    }
+    if (submittingRef.current) return;
+
+    onCancel();
   }
 
   async function handleConfirm() {
@@ -62,9 +63,7 @@ function ConfirmDialog({
     try {
       await onConfirm();
     } catch {
-      setError(
-        "Unable to complete this action. Please try again."
-      );
+      setError("Unable to complete this action. Please try again.");
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -74,56 +73,57 @@ function ConfirmDialog({
   return (
     <dialog
       ref={dialogRef}
-      aria-label={title}
+      aria-labelledby={titleId}
+      aria-describedby={messageId}
       aria-busy={loading}
       onCancel={(event) => {
         event.preventDefault();
         handleCancel();
       }}
       className="
-        fixed inset-0 m-auto w-[calc(100%-32px)]
-        max-w-md rounded-panel border-0
+        fixed inset-0 m-auto
+        max-h-[calc(100dvh-2rem)]
+        w-[calc(100%-2rem)] max-w-md
+        overflow-y-auto rounded-panel border-0
         bg-white p-0 text-heading shadow-panel
-        backdrop:bg-black/50
-        backdrop:backdrop-blur-sm
+        backdrop:bg-black/50 backdrop:backdrop-blur-sm
       "
     >
-      <div className="p-6 sm:p-8">
+      <div className="p-5 sm:p-6 md:p-8">
         <div
-          className={`
-            mb-5 flex h-14 w-14 items-center
-            justify-center rounded-2xl
-            ${
-              isDanger
-                ? "bg-red-50 text-red-600"
-                : "bg-brand-50 text-brand-500"
-            }
-          `}
+          className={`mb-4 flex h-12 w-12 items-center justify-center rounded-xl sm:mb-5 sm:h-14 sm:w-14 ${
+            isDanger
+              ? "bg-red-50 text-red-600"
+              : "bg-brand-50 text-brand-500"
+          }`}
         >
-          <WarningIcon />
+          <DialogIcon isDanger={isDanger} />
         </div>
 
-        <h2 className="m-0 text-xl font-bold text-heading">
+        <h2
+          id={titleId}
+          className="m-0 break-words text-lg font-semibold text-heading sm:text-xl"
+        >
           {title}
         </h2>
 
-        <p className="mb-0 mt-3 text-sm leading-relaxed text-muted">
+        <p
+          id={messageId}
+          className="mb-0 mt-3 break-words text-sm leading-relaxed text-muted"
+        >
           {message}
         </p>
 
         {error && (
-          <div
+          <p
             role="alert"
-            className="
-              mt-4 rounded-input bg-red-50
-              p-3 text-sm text-red-700
-            "
+            className="mb-0 mt-4 break-words rounded-input bg-red-50 p-3 text-sm leading-relaxed text-red-700"
           >
             {error}
-          </div>
+          </p>
         )}
 
-        <div className="mt-7 grid grid-cols-2 gap-3">
+        <div className="mt-6 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:mt-7">
           <Button
             type="button"
             variant="outline"
@@ -152,10 +152,10 @@ function ConfirmDialog({
   );
 }
 
-function WarningIcon() {
+function DialogIcon({ isDanger }: { isDanger: boolean }) {
   return (
     <svg
-      className="h-7 w-7"
+      className="h-6 w-6 sm:h-7 sm:w-7"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -165,8 +165,18 @@ function WarningIcon() {
       aria-hidden="true"
     >
       <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v4" />
-      <path d="M12 16h.01" />
+
+      {isDanger ? (
+        <>
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </>
+      ) : (
+        <>
+          <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.5-2.9 4" />
+          <path d="M12 17h.01" />
+        </>
+      )}
     </svg>
   );
 }

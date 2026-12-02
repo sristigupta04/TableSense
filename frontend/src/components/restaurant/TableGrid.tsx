@@ -1,4 +1,5 @@
 ﻿import { useMemo, useState } from "react";
+
 import TableCard from "./TableCard";
 import { STATE_LABEL } from "../../types";
 
@@ -24,13 +25,11 @@ interface TableGridProps {
   connected?: boolean;
   selectedTableId?: string | null;
   pendingAction?: PendingTableAction | TableAction | null;
-
   onSelect?: (table: RestaurantTable) => void;
   onAssign?: (tableId: string) => void;
   onArrived?: (tableId: string) => void;
   onServed?: (tableId: string) => void;
   onCleaned?: (tableId: string) => void;
-
   onRefresh?: () => void;
   refreshing?: boolean;
   className?: string;
@@ -67,10 +66,15 @@ const sortOptions: {
 ];
 
 const gridClass =
-  "grid grid-cols-1 items-start gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4";
+  "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] items-stretch gap-4";
 
-
-// Sort table records without modifying live data.
+function numericValue(value?: number | null) {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0
+    ? value
+    : -1;
+}
 
 function compareTables(
   first: RestaurantTable,
@@ -82,31 +86,33 @@ function compareTables(
   switch (sortBy) {
     case "status":
       result =
-        statusPriority[first.state] -
-        statusPriority[second.state];
+        (statusPriority[first.state] ?? 99) -
+        (statusPriority[second.state] ?? 99);
       break;
 
     case "guests":
-      result = second.guestCount - first.guestCount;
+      result =
+        numericValue(second.guestCount) -
+        numericValue(first.guestCount);
       break;
 
     case "capacity":
       result =
-        (second.capacity ?? -1) -
-        (first.capacity ?? -1);
+        numericValue(second.capacity) -
+        numericValue(first.capacity);
       break;
 
     case "duration":
       result =
-        (second.seatedSeconds ?? -1) -
-        (first.seatedSeconds ?? -1);
+        numericValue(second.seatedSeconds) -
+        numericValue(first.seatedSeconds);
       break;
 
     case "name":
       result = (first.name ?? first.id).localeCompare(
         second.name ?? second.id,
         undefined,
-        { numeric: true }
+        { numeric: true, sensitivity: "base" }
       );
       break;
   }
@@ -119,138 +125,35 @@ function compareTables(
   );
 }
 
-
-// Loading placeholder
-
-function TableSkeleton() {
-  return (
-    <div
-      aria-hidden="true"
-      className="animate-pulse space-y-4 rounded-2xl border border-neutral-200 bg-white p-5"
-    >
-      <div className="flex items-center gap-3">
-        <div className="h-11 w-11 rounded-xl bg-neutral-200" />
-
-        <div className="flex-1 space-y-2">
-          <div className="h-4 w-20 rounded bg-neutral-200" />
-          <div className="h-3 w-14 rounded bg-neutral-100" />
-        </div>
-
-        <div className="h-6 w-16 rounded-full bg-neutral-100" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="h-16 rounded-xl bg-neutral-100" />
-        <div className="h-16 rounded-xl bg-neutral-100" />
-      </div>
-
-      <div className="h-2 rounded-full bg-neutral-100" />
-
-      <div className="space-y-3 py-2">
-        {[1, 2, 3, 4].map((item) => (
-          <div
-            key={item}
-            className="h-3 rounded bg-neutral-100"
-          />
-        ))}
-      </div>
-
-      <div className="h-10 rounded-xl bg-neutral-200" />
-    </div>
-  );
-}
-
-
-// Empty table results
-
-function EmptyState({
-  filtered,
-  onReset,
-}: {
-  filtered: boolean;
-  onReset: () => void;
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center">
-      <div className="mb-4 rounded-2xl bg-brand-50 p-4 text-brand-500">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-8 w-8"
-          aria-hidden="true"
-        >
-          <rect x="3" y="6" width="18" height="5" rx="2" />
-          <path d="M6 11v9M18 11v9M6 16h12" />
-        </svg>
-      </div>
-
-      <h3 className="text-lg font-semibold text-neutral-900">
-        {filtered
-          ? "No matching tables"
-          : "No table data available"}
-      </h3>
-
-      <p className="mt-2 max-w-sm text-sm leading-relaxed text-neutral-500">
-        {filtered
-          ? "Try another search or change your status filters."
-          : "Restaurant tables will appear when backend data is received."}
-      </p>
-
-      {filtered && (
-        <button
-          type="button"
-          onClick={onReset}
-          className="mt-5 rounded-xl bg-brand-500 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-600"
-        >
-          Clear filters
-        </button>
-      )}
-    </div>
-  );
-}
-
-
 export function TableGrid({
   tables,
   loading = false,
   connected = false,
-
   selectedTableId,
   pendingAction = null,
-
   onSelect,
   onAssign,
   onArrived,
   onServed,
   onCleaned,
-
   onRefresh,
   refreshing = false,
   className = "",
 }: TableGridProps) {
   const [search, setSearch] = useState("");
-  const [status, setStatus] =
-    useState<StatusFilter>("ALL");
-
-  const [sortBy, setSortBy] =
-    useState<SortOption>("name");
+  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [sortBy, setSortBy] = useState<SortOption>("name");
 
   const busy = pendingAction !== null;
 
-  const allowActions =
-    connected && !busy && !loading;
+  const allowActions = connected && !busy && !loading;
+
+  const initialLoading = loading && tables.length === 0;
 
   const hasFilters =
     search.trim() !== "" || status !== "ALL";
 
   const hasCustomSort = sortBy !== "name";
-
-
-  // Count tables according to their actual backend status.
 
   const statusCounts = useMemo(() => {
     const counts: Record<StatusFilter, number> = {
@@ -264,26 +167,29 @@ export function TableGrid({
     };
 
     for (const table of tables) {
-      counts[table.state] += 1;
+      if (
+        Object.prototype.hasOwnProperty.call(
+          statusPriority,
+          table.state
+        )
+      ) {
+        counts[table.state] += 1;
+      }
     }
 
     return counts;
   }, [tables]);
-
-
-  // Search, filter and sort received table records.
 
   const visibleTables = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return tables
       .filter((table) => {
-        if (
-          status !== "ALL" &&
-          table.state !== status
-        ) {
+        if (status !== "ALL" && table.state !== status) {
           return false;
         }
+
+        if (!query) return true;
 
         const searchableText = [
           table.id,
@@ -303,22 +209,14 @@ export function TableGrid({
       );
   }, [tables, search, status, sortBy]);
 
-
   function resetFilters() {
     setSearch("");
     setStatus("ALL");
     setSortBy("name");
   }
 
-
-  // Identify the table associated with a pending operation.
-
-  function getPendingAction(
-    tableId: string
-  ): TableAction | null {
-    if (!pendingAction) {
-      return null;
-    }
+  function getPendingAction(tableId: string): TableAction | null {
+    if (!pendingAction) return null;
 
     if (typeof pendingAction === "string") {
       return selectedTableId === tableId
@@ -331,85 +229,51 @@ export function TableGrid({
       : null;
   }
 
-
   return (
     <section
       aria-label="Restaurant tables"
-      className={`min-w-0 space-y-5 ${className}`}
+      aria-busy={loading || refreshing || busy}
+      className={`w-full min-w-0 space-y-4 sm:space-y-5 ${className}`}
     >
-      {/* Grid header */}
-
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold text-neutral-900">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="m-0 text-lg font-semibold text-heading sm:text-xl">
             Restaurant Tables
           </h2>
 
-          <p className="mt-1 text-sm text-neutral-500">
-            Monitor table occupancy, waiter assignments
-            and cleaning tasks.
+          <p className="mb-0 mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+            Monitor table status and manage restaurant service.
           </p>
         </div>
 
         {onRefresh && (
           <button
             type="button"
-            disabled={refreshing || busy}
+            disabled={loading || refreshing || busy}
             onClick={onRefresh}
-            className="inline-flex items-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-600 transition hover:border-brand-300 hover:text-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-neutral-200 bg-white px-4 py-2.5 text-sm font-medium text-muted transition-colors hover:border-brand-200 hover:text-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none sm:w-auto"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.7}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className={`h-4 w-4 ${
-                refreshing ? "animate-spin" : ""
-              }`}
-            >
-              <path d="M20 7v5h-5M4 17v-5h5" />
-              <path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1" />
-            </svg>
+            <RefreshIcon spinning={refreshing} />
 
-            {refreshing
-              ? "Refreshing..."
-              : "Refresh"}
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
         )}
       </div>
 
-
-      {/* Search and filters */}
-
-      <div className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row">
-
+      <div className="min-w-0 space-y-4 rounded-xl border border-neutral-200 bg-white p-3 sm:p-4">
+        <div className="flex flex-col gap-3 md:flex-row">
           <div className="relative min-w-0 flex-1">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              strokeLinecap="round"
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m16 16 4 4" />
-            </svg>
+            <SearchIcon />
 
             <input
               type="search"
               value={search}
               aria-label="Search restaurant tables"
-              placeholder="Search table, status or waiter..."
+              placeholder="Search table or waiter..."
               onChange={(event) =>
                 setSearch(event.target.value)
               }
-              className="h-11 w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 text-sm text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-brand-500"
+              className="h-11 w-full min-w-0 rounded-lg border border-neutral-200 bg-neutral-50 pl-10 pr-3 text-sm text-heading outline-none transition-colors placeholder:text-neutral-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 motion-reduce:transition-none"
             />
           </div>
 
@@ -419,14 +283,11 @@ export function TableGrid({
             onChange={(event) =>
               setSortBy(event.target.value as SortOption)
             }
-            className="h-11 rounded-xl border border-neutral-200 bg-white px-4 text-sm text-neutral-700 outline-none focus:border-brand-500"
+            className="h-11 w-full min-w-0 rounded-lg border border-neutral-200 bg-white px-3 text-sm text-heading outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 md:w-auto md:max-w-[240px]"
           >
-            {sortOptions.map((option) => (
-              <option
-                key={option.value}
-                value={option.value}
-              >
-                {option.label}
+            {sortOptions.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>
@@ -435,7 +296,7 @@ export function TableGrid({
         <div
           role="group"
           aria-label="Filter tables by status"
-          className="flex flex-wrap gap-2"
+          className="flex min-w-0 flex-wrap items-center gap-2"
         >
           {statusFilters.map((filter) => {
             const active = status === filter;
@@ -446,54 +307,52 @@ export function TableGrid({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStatus(filter)}
-                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 motion-reduce:transition-none ${
                   active
                     ? "border-brand-200 bg-brand-50 text-brand-700"
-                    : "border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50"
+                    : "border-neutral-200 bg-white text-muted hover:bg-neutral-50"
                 }`}
               >
-                {filter === "ALL"
-                  ? "All tables"
-                  : STATE_LABEL[filter]}
-
-                <span
-                  className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] ${
-                    active
-                      ? "bg-brand-100 text-brand-700"
-                      : "bg-neutral-100 text-neutral-500"
-                  }`}
-                >
-                  {statusCounts[filter]}
+                <span className="min-w-0 break-words">
+                  {filter === "ALL"
+                    ? "All tables"
+                    : STATE_LABEL[filter]}
                 </span>
+
+                {!initialLoading && (
+                  <span
+                    className={`min-w-[20px] shrink-0 rounded-md px-1.5 py-0.5 text-center text-[10px] font-semibold tabular-nums ${
+                      active
+                        ? "bg-brand-100 text-brand-700"
+                        : "bg-neutral-100 text-muted"
+                    }`}
+                  >
+                    {statusCounts[filter]}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </div>
 
-
-      {/* Connection status */}
-
       {!connected && !loading && (
-        <div
+        <p
           role="status"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700"
+          className="m-0 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs leading-relaxed text-amber-700 sm:text-sm"
         >
-          Live connection is unavailable. Displayed table
-          information may be outdated. Service actions
-          are temporarily disabled.
-        </div>
+          Live updates are unavailable. Table information may
+          be outdated, and service actions are temporarily
+          disabled.
+        </p>
       )}
-
-
-      {/* Results summary */}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p
           aria-live="polite"
-          className="text-sm text-neutral-500"
+          className="m-0 text-xs text-muted sm:text-sm"
         >
-          {loading && tables.length === 0
+          {initialLoading
             ? "Loading restaurant tables..."
             : `Showing ${visibleTables.length} of ${tables.length} tables`}
         </p>
@@ -502,17 +361,14 @@ export function TableGrid({
           <button
             type="button"
             onClick={resetFilters}
-            className="text-xs font-semibold text-brand-600 hover:underline"
+            className="min-h-[36px] rounded-md border-0 bg-transparent px-2 text-xs font-medium text-brand-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
           >
             Reset filters
           </button>
         )}
       </div>
 
-
-      {/* Initial loading */}
-
-      {loading && tables.length === 0 ? (
+      {initialLoading ? (
         <div
           role="status"
           aria-label="Loading restaurant tables"
@@ -523,18 +379,15 @@ export function TableGrid({
           ))}
         </div>
       ) : visibleTables.length === 0 ? (
-        <EmptyState
+        <EmptyTableState
           filtered={hasFilters}
+          connected={connected}
           onReset={resetFilters}
         />
       ) : (
-
-        /* Actual restaurant table records */
-
         <div className={gridClass}>
           {visibleTables.map((table) => {
-            const tableAction =
-              getPendingAction(table.id);
+            const tableAction = getPendingAction(table.id);
 
             return (
               <TableCard
@@ -542,36 +395,26 @@ export function TableGrid({
                 table={table}
                 loading={loading}
                 connected={connected}
-                selected={
-                  selectedTableId === table.id
-                }
+                selected={selectedTableId === table.id}
                 pendingAction={tableAction}
-                onSelect={
-                  !busy
-                    ? onSelect
-                    : undefined
-                }
+                onSelect={!busy ? onSelect : undefined}
                 onAssign={
-                  allowActions ||
-                  tableAction === "assign"
+                  allowActions || tableAction === "assign"
                     ? onAssign
                     : undefined
                 }
                 onArrived={
-                  allowActions ||
-                  tableAction === "arrived"
+                  allowActions || tableAction === "arrived"
                     ? onArrived
                     : undefined
                 }
                 onServed={
-                  allowActions ||
-                  tableAction === "served"
+                  allowActions || tableAction === "served"
                     ? onServed
                     : undefined
                 }
                 onCleaned={
-                  allowActions ||
-                  tableAction === "cleaned"
+                  allowActions || tableAction === "cleaned"
                     ? onCleaned
                     : undefined
                 }
@@ -581,6 +424,155 @@ export function TableGrid({
         </div>
       )}
     </section>
+  );
+}
+
+function EmptyTableState({
+  filtered,
+  connected,
+  onReset,
+}: {
+  filtered: boolean;
+  connected: boolean;
+  onReset: () => void;
+}) {
+  const title = filtered
+    ? "No matching tables"
+    : connected
+      ? "No tables available"
+      : "Table information unavailable";
+
+  const description = filtered
+    ? "Try a different search or change your selected filters."
+    : connected
+      ? "Restaurant tables will appear here when available."
+      : "Table information could not be loaded from the current connection.";
+
+  return (
+    <div className="flex min-h-[240px] w-full min-w-0 flex-col items-center justify-center rounded-xl border border-dashed border-neutral-200 bg-white px-5 py-10 text-center sm:min-h-[300px] sm:py-14">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+        <TableIcon />
+      </div>
+
+      <h3 className="m-0 text-base font-semibold text-heading sm:text-lg">
+        {title}
+      </h3>
+
+      <p className="mb-0 mt-2 max-w-sm text-xs leading-relaxed text-muted sm:text-sm">
+        {description}
+      </p>
+
+      {filtered && (
+        <button
+          type="button"
+          onClick={onReset}
+          className="mt-5 min-h-[40px] rounded-lg border-0 bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 motion-reduce:transition-none"
+        >
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TableSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className="h-full min-w-0 animate-pulse space-y-4 rounded-2xl border border-neutral-200 bg-white p-4 motion-reduce:animate-none sm:p-5"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="h-10 w-10 shrink-0 rounded-xl bg-neutral-200" />
+
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="h-4 w-2/3 rounded bg-neutral-200" />
+          <div className="h-3 w-1/3 rounded bg-neutral-100" />
+        </div>
+
+        <div className="h-6 w-16 shrink-0 rounded-full bg-neutral-100" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="h-16 rounded-xl bg-neutral-100" />
+        <div className="h-16 rounded-xl bg-neutral-100" />
+      </div>
+
+      <div className="h-1.5 rounded-full bg-neutral-100" />
+
+      <div className="space-y-4 border-t border-neutral-100 py-4">
+        {[0, 1, 2, 3].map((item) => (
+          <div
+            key={item}
+            className="flex items-center justify-between gap-3"
+          >
+            <div className="h-3 w-2/5 rounded bg-neutral-100" />
+            <div className="h-3 w-1/4 rounded bg-neutral-200" />
+          </div>
+        ))}
+      </div>
+
+      <div className="h-10 rounded-lg bg-neutral-200" />
+    </div>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg
+      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m16 16 4 4" />
+    </svg>
+  );
+}
+
+function RefreshIcon({
+  spinning = false,
+}: {
+  spinning?: boolean;
+}) {
+  return (
+    <svg
+      className={`h-4 w-4 shrink-0 ${
+        spinning ? "animate-spin motion-reduce:animate-none" : ""
+      }`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M20 7v5h-5M4 17v-5h5" />
+      <path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1" />
+    </svg>
+  );
+}
+
+function TableIcon() {
+  return (
+    <svg
+      className="h-7 w-7"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="6" width="18" height="5" rx="2" />
+      <path d="M6 11v9M18 11v9M6 16h12" />
+    </svg>
   );
 }
 
