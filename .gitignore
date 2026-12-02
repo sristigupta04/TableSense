@@ -1,34 +1,46 @@
-# Private environment configuration
-.env
-.env.*
-!.env.examplee
-# Private configuration
+# Environment variables and credentials
 .env
 .env.*
 !.env.example
 
-# Editor history
+# Editor settings and history
 .history/
 .vscode/
+.idea/
 
-# Dependencies and cache
+# Frontend dependencies and build
 node_modules/
+dist/
+.vite/
+.netlify/
+
+# Python dependencies and cache
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
 
 # Local backups
 frontend-backup/
 
-# Dependencies
-node_modules/
-.venv/
-__pycache__/
+# Operating system files
+.DS_Store
+Thumbs.db
 
-# Editor history
-.history/
-
-# Private configuration
-.env
-.env.*
-!.env.example
+# Test coverage
+.coverage
+htmlcov/
+coverage/
